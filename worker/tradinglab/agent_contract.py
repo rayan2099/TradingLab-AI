@@ -61,12 +61,14 @@ def checked_action(c, expected: Identity, grant_id: str, step: str, perform, *, 
     if not grant_id or (run_id is None) != start or step not in BOUNDARIES:
         raise PermissionError("agent.invalid_request")
     with c.transaction():
+        # The same lock is taken by new evidence and by every permission change (triggers in the database), so what is
+        # read below stays true until this transaction ends.
+        c.execute("select tl.agent_lock(%s,%s,%s,%s,%s)", (expected.owner_id, expected.space, expected.account_id, expected.agent_key, expected.version_key))
         row = c.execute("""select assessment_id from agent_permissions
                            where id=%s and owner_id=%s and space=%s""", (grant_id, expected.owner_id, expected.space)).fetchone()
         if not row:
             raise PermissionError("agent.no_grant")
         aid = row["assessment_id"]
-        c.execute("select pg_advisory_xact_lock(hashtextextended(%s::text,0))", (str(aid),))
         proof = c.execute("""select a.*, w.exchange_id, p.id as grant_id, p.approved, clock_timestamp() as checked_at
             from agent_assessments a join accounts w on w.id=a.account_id and w.owner_id=a.owner_id and w.space=a.space
             join lateral (select id,approved from agent_permissions where assessment_id=a.id order by seq desc limit 1) p on true

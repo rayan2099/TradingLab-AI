@@ -19,9 +19,9 @@ cd web && npx playwright install chromium && npx playwright test
 
 | Check | Result |
 | --- | --- |
-| Worker tests | 174 of 174 passed: the original 111, plus 63 for the review of PR #1 |
-| Website unit tests, type check, lint, format, build | 23 of 23 passed, no errors |
-| Browser tests, desktop and mobile, started with `scripts/local.sh` | 58 of 58 passed: the original 44, plus 14 |
+| Worker tests | 204 of 204 passed: the earlier 174, plus 30 for agents |
+| Website unit tests, type check, lint, format, build | 26 of 26 passed, no errors |
+| Browser tests, desktop and mobile, started with `scripts/local.sh` | 64 of 64 passed: the earlier 58, plus 6 for agents |
 | Connection kept after stopping and starting the website and the worker | Checked by hand: the state stayed "ready" and a new session read its prices from it |
 
 These prove how the software behaves with simulators and local data. They do not prove that a real provider answers the same way, or that any strategy makes money.
@@ -48,6 +48,7 @@ These prove how the software behaves with simulators and local data. They do not
 | Totals across currencies need a rate, its date and its source | `platform.spec.ts` "totals across currencies" |
 | Quick Connect: key path, sign-in cancelled then allowed, unsuitable provider, wrong key, used-up quota, outage, failed replacement, disconnect, no secret in replies or browser storage, private addresses and other domains refused | `web/e2e/connect.spec.ts`, `worker/tests/test_connect.py` |
 | Lesson import: many files with a result each, repeats add nothing, subtitles keep their times, old encodings, pictures and recordings | `lessons.spec.ts` "many files" and "pictures", `web/tests/lesson-file.test.ts` |
+| Agents: same tests for all, permission at every step, fair comparison, permanent history | [AGENT_RUNTIME.md](AGENT_RUNTIME.md#release-checks) |
 | Written assignments: every suggested wording runs, an unclear one starts nothing and can be reworded | `lessons.spec.ts` "written assignments", `test_corrections.py` |
 
 ## Independent review of PR #1

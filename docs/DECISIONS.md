@@ -19,6 +19,10 @@
 | Risk is worked out again at the opening price, and can only shrink | A gap can multiply the loss per unit | Some orders become smaller or are cancelled, with the reason |
 | An assignment starts only when every part of it is understood | Half of a misread instruction is worse than none | Some sentences need rewording |
 | Recordings are linked, not uploaded, and pictures are kept in the database up to 2 MB | One backup and one access rule cover everything | Large pictures must be reduced first |
+| Each agent version has its own paper account | Results never mix, and your own balance stays yours | More accounts to look at |
+| An agent can only be stricter than the accepted rules | A model cannot argue its way past them | It cannot act on an idea before that idea is an accepted version |
+| No substitute when an agent loses its permission | A result must belong to the agent named beside it | A scheduled session may not run; an alert says so |
+| The first complete session of a date counts in a comparison | Repeats cannot improve a result | A bad first run stays |
 
 ## Not received
 

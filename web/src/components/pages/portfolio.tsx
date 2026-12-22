@@ -3,8 +3,19 @@ import { useSearchParams } from 'next/navigation';
 import { totalIn, type Rate } from '@/lib/fx';
 import { LIMITS } from '@/lib/spec';
 import { A, Badge, Card, Empty, Facts, Fold, Form, Money, Num, PageHead, State, Time, WithReason, rid, useAct, useApi, useApp, useT, type Row } from '../core';
-import { List, Plain, Tabs } from '../table';
+import { List, Plain, Tabs, type Col } from '../table';
 
+const ACCOUNT_COLS: Col[] = [
+  { k: 'name' },
+  { k: 'exchange_id', as: 'market', label: 'col.market' },
+  { k: 'mode', as: 'code:mode' },
+  { k: 'equity', as: 'money' },
+  { k: 'cash', as: 'money' },
+  { k: 'held', as: 'money' },
+  { k: 'realized', as: 'money:sign' },
+  { k: 'unrealized', as: 'money:sign' },
+  { k: 'open', as: 'num:0' },
+];
 const CUR = ['SAR', 'USD', 'EUR'];
 
 export function PortfolioPage() {
@@ -24,6 +35,7 @@ export function PortfolioPage() {
           cols={[
             { k: 'symbol', sort: true },
             { k: 'exchange_id', as: 'market', label: 'col.market' },
+            { k: 'account' },
             { k: 'strategy', as: 'strategy' },
             { k: 'qty', as: 'num:0' },
             { k: 'entry', as: 'money' },
@@ -44,6 +56,7 @@ export function PortfolioPage() {
           link={(x) => (x.opportunity_id ? `opportunities/${x.opportunity_id}` : null)}
           cols={[
             { k: 'symbol' },
+            { k: 'account' },
             { k: 'side', as: 'code:side' },
             { k: 'mode', as: 'code:mode' },
             { k: 'status', as: 'badge:order' },
@@ -72,7 +85,8 @@ function Accounts() {
   const { t, pick, join } = useT();
   const { shell } = useApp();
   const { act } = useAct();
-  const r = useApi('list/accounts?size=100', 4000);
+  const r = useApi('list/accounts?size=100&main=yes', 4000);
+  const agents = useApi('list/accounts?size=100&main=no', 10000);
   const fx = useApi('list/fx?size=200');
   const rows = (r.data?.rows ?? []) as Row[];
   const base = shell?.profile?.base_currency as string | null | undefined;
@@ -122,21 +136,13 @@ function Accounts() {
           )}
         </Card>
       )}
-      <Plain
-        rows={rows}
-        empty="accounts"
-        cols={[
-          { k: 'name' },
-          { k: 'exchange_id', as: 'market', label: 'col.market' },
-          { k: 'mode', as: 'code:mode' },
-          { k: 'equity', as: 'money' },
-          { k: 'cash', as: 'money' },
-          { k: 'held', as: 'money' },
-          { k: 'realized', as: 'money:sign' },
-          { k: 'unrealized', as: 'money:sign' },
-          { k: 'open', as: 'num:0' },
-        ]}
-      />
+      <Plain rows={rows} empty="accounts" cols={ACCOUNT_COLS} />
+      {agents.data && agents.data.rows.length > 0 && (
+        <Card title={t('account.agents')}>
+          <p className="muted">{t('account.agents_note')}</p>
+          <Plain rows={agents.data.rows} empty="accounts" cols={ACCOUNT_COLS} />
+        </Card>
+      )}
       {free.length > 0 && (
         <Fold k="account.add">
           <p className="muted">{t('account.note')}</p>

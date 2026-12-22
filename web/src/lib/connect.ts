@@ -382,7 +382,7 @@ async function basics(q: Q, space: Space) {
     "select id, name, state, last_error from connections where space = $1 and provider_key = 'internal_paper' and status <> 'disconnected'",
     [space],
   );
-  const [a] = await q<{ n: number }>('select count(*) n from accounts where space = $1', [space]);
+  const [a] = await q<{ n: number }>("select count(*) n from accounts where space = $1 and purpose = 'main'", [space]);
   return {
     model: m ?? (space === 'sandbox' ? { state: 'simulated' } : process.env.MODEL_PROVIDER ? { name: process.env.MODEL_PROVIDER, state: 'server' } : null),
     feeds,
@@ -464,7 +464,7 @@ export async function sessionReadiness(q: Q, space: Space, market?: string) {
       return { ...s, need, missing: need.filter((t) => !have.includes(t)) } as unknown as Record<string, unknown> & { active: boolean; missing: string[] };
     });
     const [acc] = await q<{ id: string; name: string; currency: string; cash: number }>(
-      'select a.id, a.name, a.currency, (select coalesce(sum(amount), 0) from ledger l where l.account_id = a.id) cash from accounts a where a.space = $1 and a.exchange_id = $2',
+      "select a.id, a.name, a.currency, (select coalesce(sum(amount), 0) from ledger l where l.account_id = a.id) cash from accounts a where a.space = $1 and a.exchange_id = $2 and a.purpose = 'main'",
       [space, e.id],
     );
     const [pol] = await q<{ version: number; limits: { max_data_age_min: number } }>(

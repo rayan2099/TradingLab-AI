@@ -2,6 +2,7 @@
 
 Source text is untrusted: it is sent as delimited data, the reply is parsed as data, every quote is
 checked against the stored source, and nothing in a reply can call a tool or change a permission."""
+import base64
 import json
 import os
 import re
@@ -78,8 +79,10 @@ class OpenAICompatible:
     def commands(self, text):
         return self.ask(READER, f"<request>\n{text}\n</request>")
 
-    def ask(self, system, user):
+    def ask(self, system, user, images=()):
         """(parsed reply, usage). The reply is None when it was paid for but is not the JSON that was asked for."""
+        if images:
+            user = [{"type": "text", "text": user}, *({"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(i).decode()}} for i in images)]
         body = {"model": self.model, "max_completion_tokens": MAX_OUT, "response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         head, sent = {"Content-Type": "application/json", "Authorization": "Bearer " + self.key}, json.dumps(body).encode()
         req = urllib.request.Request(self.base + "/chat/completions", sent, head)
@@ -104,12 +107,17 @@ class OpenAICompatible:
             return None, usage
 
 
-def for_owner(c, o: dict):
+def for_owner(c, o: dict, connection_id=None):
     """The demo workspace always uses the simulator. Real work uses the model connection the owner chose in Quick Connect,
-    or the one configured on the server."""
+    or the one configured on the server. An agent names its own connection instead."""
     if o["space"] == "sandbox":
         return SimulatedExtractor()
-    conn = one(c, "select x.* from role_defaults r join connections x on x.id = r.connection_id where r.owner_id = %s and r.space = %s and r.role = 'model' and x.status = 'connected'", o["owner_id"], o["space"])
+    if connection_id:
+        conn = one(c, "select * from connections where id = %s and owner_id = %s and space = %s and status = 'connected'", connection_id, o["owner_id"], o["space"])
+        if not conn:
+            return None
+    else:
+        conn = one(c, "select x.* from role_defaults r join connections x on x.id = r.connection_id where r.owner_id = %s and r.space = %s and r.role = 'model' and x.status = 'connected'", o["owner_id"], o["space"])
     m = (conn or {}).get("model") or {}
     if conn and m.get("name") and m.get("usd_in") and m.get("usd_out"):
         try:
@@ -117,6 +125,8 @@ def for_owner(c, o: dict):
         except ConnectError:
             return None
         return OpenAICompatible(conn["provider_key"], link.base, link.creds["api_key"], m["name"], float(m["usd_in"]), float(m["usd_out"]), link.net)
+    if connection_id:
+        return None   # never another model under this agent's name
     e = os.environ
     if not all(e.get(k) for k in ("MODEL_PROVIDER", "MODEL_BASE_URL", "MODEL_API_KEY", "MODEL_NAME", "MODEL_USD_PER_MTOK_IN", "MODEL_USD_PER_MTOK_OUT")):
         return None

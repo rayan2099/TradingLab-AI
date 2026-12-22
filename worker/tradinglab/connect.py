@@ -290,7 +290,7 @@ def check(c, link: Link, now: datetime) -> dict:
 
 def _internal(c, conn):
     o = (conn["owner_id"], conn["space"])
-    accs = rows(c, "select a.*, (select sum(amount) from ledger l where l.account_id = a.id) cash from accounts a where owner_id = %s and space = %s", *o)
+    accs = rows(c, "select a.*, (select sum(amount) from ledger l where l.account_id = a.id) cash from accounts a where owner_id = %s and space = %s and purpose = 'main'", *o)
     why = None
     if not accs:
         why = "paper.no_account"

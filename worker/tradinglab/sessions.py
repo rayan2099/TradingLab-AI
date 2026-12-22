@@ -24,7 +24,8 @@ PATIENCE = 600        # seconds a live step waits for a bar that no source has d
 MAX_REPLAY_JUMP = 5   # wall seconds a replay may advance after a pause or restart
 
 
-def start(c, o: dict, ex_id: str, day: date, mode: str, speed: float = 300, now: datetime | None = None, key: str | None = None):
+def start(c, o: dict, ex_id: str, day: date, mode: str, speed: float = 300, now: datetime | None = None, key: str | None = None, actor=True, extra: dict | None = None, attribution: dict | None = None):
+    """Open a session. `extra` sets columns of the run (a separate paper account, a comparison); an external agent records its own attribution."""
     ex = exchange(c, ex_id)
     s = ex.session(day)
     if not s:
@@ -34,19 +35,23 @@ def start(c, o: dict, ex_id: str, day: date, mode: str, speed: float = 300, now:
     with c.transaction():
         run = insert(c, "session_runs", "on conflict (owner_id, space, idempotency_key) do nothing",
                      **o, exchange_id=ex_id, session_date=day, mode=mode, speed=speed, clock=clock,
-                     opens_at=s[0], closes_at=s[1], idempotency_key=key or f"{mode}:{ex_id}:{day}")
-        if run:
+                     opens_at=s[0], closes_at=s[1], idempotency_key=key or f"{mode}:{ex_id}:{day}", **(extra or {}))
+        if run and actor:
             insert(c, "agent_run_attribution", owner_id=o["owner_id"], space=o["space"], run_id=run["id"],
-                   agent_key="builtin:rules", display_name="TradingLab Rules", version_key=dsl.ENGINE_VERSION)
+                   agent_key="builtin:rules", display_name="TradingLab Rules", version_key=dsl.ENGINE_VERSION, **(attribution or {}))
         return run
 
 
 def advance_all(c, now: datetime, max_steps: int = 4) -> int:
     done = 0
     release_orders(c, now)
-    for r in rows(c, "select id from session_runs where status = 'running' order by wall_at"):
+    from . import agents
+    agents.sweep(c, now)
+    # the built-in rules go first, so a slow answer from a provider cannot make them late
+    for r in rows(c, """select s.id, a.grant_ref is not null external from session_runs s left join agent_run_attribution a on a.run_id = s.id
+            where s.status = 'running' order by a.grant_ref is not null, s.wall_at"""):
         try:
-            done += advance(c, r["id"], now, max_steps)
+            done += agents.advance(c, r["id"], now, max_steps) if r["external"] else advance(c, r["id"], now, max_steps)
         except Exception as e:  # one broken session must not stop the others
             with c.transaction():
                 run = one(c, "update session_runs set status = 'failed', checkpoint = checkpoint || jsonb_build_object('error', %s::text) where id = %s returning *", type(e).__name__, r["id"])
@@ -75,31 +80,20 @@ def advance(c, run_id, now: datetime, max_steps: int = 4) -> int:
             # Never execute a separately attributed adapter session through the built-in rules loop.
             if one(c, "select 1 from agent_run_attribution where run_id=%s and grant_ref is not null", run_id):
                 return steps
-            if run["mode"] == "monitor":
-                target = now - timedelta(seconds=GRACE)
-            else:
-                target = run["clock"] + timedelta(seconds=min(MAX_REPLAY_JUMP, max(0, (now - run["wall_at"]).total_seconds())) * float(run["speed"]))
             S = Session(c, run, now)
-            nxt = S.next_time()
-            if nxt > target or run["mode"] == "monitor" and S.cp.get("hold_until", 0) > now.timestamp():
-                if run["mode"] == "replay" and steps == 0:
-                    pass  # clock keeps its value; time accumulates from wall_at
-                return steps
-            if S.step(nxt) == "hold":
-                return steps   # the bar is not here yet: the cursor stays on it
-            # for a replay, wall_at moves by exactly the time this step was worth
-            wall = now
-            if run["mode"] == "replay":
-                wall = min(now, max(run["wall_at"], now - timedelta(seconds=MAX_REPLAY_JUMP)) + timedelta(seconds=(nxt - run["clock"]).total_seconds() / float(run["speed"])))
-            c.execute("update session_runs set clock = %s, wall_at = %s where id = %s", (nxt, wall, run["id"]))
+            nxt = S.due()
+            if nxt is None or S.step(nxt) == "hold":
+                return steps   # not yet, or the bar is not here: the cursor stays on it
+            S.tick(nxt)
         steps += 1
     return steps
 
 
-# Open positions this session looks after: its own, and those left by an ended session of the same kind.
+# Open positions this session looks after: its own, and those left by an ended session of the same kind. The rules engine
+# looks after every account; an agent only after its own; a comparison only after the position it opened itself.
 MINE = """from positions p join accounts a on a.id = p.account_id join strategy_versions v on v.id = p.strategy_version_id
     join opportunities q on q.id = p.opportunity_id join session_runs r on r.id = q.run_id where p.owner_id = %s and p.space = %s and p.instrument_id = %s and p.closed_at is null
-    and (r.id = %s or (r.mode = %s and r.status not in ('running', 'paused')))"""
+    and (r.id = %s or (%s and r.mode = %s and r.status not in ('running', 'paused') and (%s::uuid is null or p.account_id = %s)))"""
 
 
 class Session:
@@ -107,6 +101,10 @@ class Session:
         self.c, self.run, self.now, self.o = c, run, now, own(run)
         self.ex = exchange(c, run["exchange_id"])
         self.cp = run["checkpoint"]
+        self.quiet = run["comparison_id"] is not None   # a comparison reports once, as a whole
+        self.halted = None                              # why no new position may be opened, when an agent lost its permission
+        self.actor_version = dsl.ENGINE_VERSION         # recorded with every decision
+        self.fetched = False                            # the bars of this step were already pulled
         # a source chosen for this kind of session comes before the general one
         self.route = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s and mode in ('any', %s) order by mode = 'any' limit 1", run["owner_id"], run["space"], self.ex.id, run["mode"])
         self.conns = {x["id"]: x for x in rows(c, "select * from connections where owner_id = %s and space = %s and kind = 'market_data'", run["owner_id"], run["space"])}
@@ -114,6 +112,23 @@ class Session:
         self.instruments = {i["id"]: i for i in rows(c, "select * from instruments where owner_id = %s and space = %s and exchange_id = %s order by symbol", run["owner_id"], run["space"], self.ex.id)}
 
     # ---------------------------------------------------------- timeline
+    def due(self) -> datetime | None:
+        """Market time of the next step, once it is time for it."""
+        r, now = self.run, self.now
+        if r["mode"] == "monitor":
+            target = now - timedelta(seconds=GRACE)
+        else:
+            target = r["clock"] + timedelta(seconds=min(MAX_REPLAY_JUMP, max(0, (now - r["wall_at"]).total_seconds())) * float(r["speed"]))
+        nxt = self.next_time()
+        return None if nxt > target or r["mode"] == "monitor" and self.cp.get("hold_until", 0) > now.timestamp() else nxt
+
+    def tick(self, nxt: datetime):
+        """Move the clock. For a replay, wall_at moves by exactly the time this step was worth."""
+        r, wall = self.run, self.now
+        if r["mode"] == "replay":
+            wall = min(wall, max(r["wall_at"], wall - timedelta(seconds=MAX_REPLAY_JUMP)) + timedelta(seconds=(nxt - r["clock"]).total_seconds() / float(r["speed"])))
+        self.c.execute("update session_runs set clock = %s, wall_at = %s where id = %s", (nxt, wall, r["id"]))
+
     def next_time(self) -> datetime:
         r = self.run
         if r["phase"] in ("prepare", "review"):
@@ -261,7 +276,9 @@ class Session:
 
     # ---------------------------------------------------------- phases
     def versions(self):
-        """The active version, plus candidates that run in a separate shadow record."""
+        """The active version, plus candidates that run in a separate shadow record. A run on a separate account keeps the version it started with."""
+        if self.cp.get("version_id"):
+            return one(self.c, "select * from strategy_current where id = %s and owner_id = %s and space = %s", self.cp["version_id"], self.o["owner_id"], self.o["space"]), []
         act = one(self.c, "select v.* from active_now a join strategy_current v on v.id = a.version_id where a.owner_id = %s and a.space = %s and a.exchange_id = %s", self.o["owner_id"], self.o["space"], self.ex.id)
         shadow = rows(self.c, "select * from strategy_current where owner_id = %s and space = %s and stage in ('independent', 'paper') and scope->'exchanges' ? %s and id is distinct from %s order by created_at limit 5",
                       self.o["owner_id"], self.o["space"], self.ex.id, act["id"] if act else None)
@@ -316,9 +333,9 @@ class Session:
             self.c.execute("update watch_items set state = 'pending', reason = 'no_connection', updated_at = %s where run_id = %s and state = 'ready'", (t, self.run["id"]))
         self.save()
 
-    def trade_step(self, t, e):
-        """Judge the bar that ended at e, now that it is in hand at t."""
-        if self.route:
+    def look(self, t, e):
+        """The bars that ended at e, now that they are in hand at t: (series, a source is up, too late to decide), or "hold"."""
+        if self.route and not self.fetched:
             self.ingest(t)
         late = self.run["mode"] == "monitor" and (self.now - t).total_seconds() > LATE_AFTER
         up = any(self.usable(cid) and str(cid) not in self.cp.get("down", {}) for cid in self.feeds())
@@ -327,6 +344,14 @@ class Session:
             self.cp["hold_until"] = int(self.now.timestamp()) + 60
             return "hold"
         self.cp.pop("hold_until", None)
+        return series, up, late
+
+    def trade_step(self, t, e):
+        """Fill, exit and then judge the bar that ended at e."""
+        seen = self.look(t, e)
+        if seen == "hold":
+            return "hold"
+        series, up, late = seen
         self.cp["last_step"] = e
         self.cp["steps"] = self.cp.get("steps", 0) + 1
         if not self.route:
@@ -347,7 +372,7 @@ class Session:
             self.fill(iid, bars, t)
         for iid, bars in series.items():
             self.settle(iid, bars, t, last)
-        if last or late:
+        if last or late or self.halted:
             return None
         for iid, bars in series.items():
             if iid not in ready:
@@ -366,15 +391,27 @@ class Session:
         cites = rows(self.c, """select p.id from strategy_rules sr join citations ci on ci.knowledge_version_id = sr.knowledge_version_id
             join passages p on p.source_version_id = ci.source_version_id and p.start_off <= ci.start_off and p.end_off >= ci.end_off where sr.strategy_version_id = %s""", v["id"])
         return insert(self.c, "decisions", **self.o, track=track, opportunity_id=opp, run_id=self.run["id"], instrument_id=iid, strategy_version_id=v["id"], cutoff=utc(e), decided_at=t, verdict=d.verdict, reason=d.reason, params=d.params | d.extra,
-                      evidence=d.evidence, passages=[x["id"] for x in cites], inputs_hash=dsl.inputs_hash(v["spec"], bars, ctx, e), engine_version=dsl.ENGINE_VERSION)
+                      evidence=d.evidence, passages=[x["id"] for x in cites], inputs_hash=dsl.inputs_hash(v["spec"], bars, ctx, e), engine_version=self.actor_version)
 
     def move(self, opp, state, reason, t, next_action, params=None):
         self.c.execute("update opportunities set state = %s, reason = %s, params = %s::jsonb, next_action = %s, updated_at = %s where id = %s", (state, reason, _j(params), next_action, t, opp["id"]))
         insert(self.c, "opportunity_events", **self.o, opportunity_id=opp["id"], state=state, reason=reason, params=params or {}, at=t)
 
+    def judge(self, v, iid, bars, ctx, e) -> dsl.Decision | None:
+        return dsl.evaluate(v["spec"], bars, ctx, e, float(self.instruments[iid]["tick"]))
+
+    def permitted(self, step) -> str | None:
+        """Why this actor may not take the step. The built-in rules need no permission."""
+        return None
+
+    def waited(self, v, iid, bars, ctx, d, t, e, opp):
+        """A wait is recorded when it ends an opportunity; otherwise it is the normal state of most bars."""
+
     def decide(self, v, iid, bars, ctx, t, e):
         ins = self.instruments[iid]
-        d = dsl.evaluate(v["spec"], bars, ctx, e, float(ins["tick"]))
+        d = self.judge(v, iid, bars, ctx, e)
+        if d is None:
+            return
         opp = one(self.c, "select * from opportunities where run_id = %s and instrument_id = %s and strategy_version_id = %s and state = 'investigating' order by created_at desc limit 1", self.run["id"], iid, v["id"])
         busy = one(self.c, "select 1 from opportunities where run_id = %s and instrument_id = %s and state in ('qualified', 'in_position')", self.run["id"], iid)
         if busy:
@@ -385,11 +422,14 @@ class Session:
                 self.move(opp, "expired", "trigger_not_met", t, "none", d.params)
                 self.record(v, iid, bars, ctx, d, t, e, "active", opp["id"])
             elif near and not opp and not self.recent(iid, v, ("investigating", "expired"), t):
-                self.open(v, iid, "investigating", "near_trigger", near, t, "wait_for_trigger")
+                opp = self.open(v, iid, "investigating", "near_trigger", near, t, "wait_for_trigger")
+                self.waited(v, iid, bars, ctx, d, t, e, opp)
+            else:
+                self.waited(v, iid, bars, ctx, d, t, e, opp)
             return
         if not opp:
             if self.recent(iid, v, ("rejected",) if d.verdict == "reject" else ("abstained",), t) and d.verdict != "qualified":
-                return   # the same situation is already on record
+                return self.waited(v, iid, bars, ctx, d, t, e, None)   # the same situation is already on record
             opp = self.open(v, iid, "investigating", "trigger_fired" if d.verdict != "abstain" else d.reason, {}, t, "check_conditions")
             if not opp:
                 return
@@ -398,7 +438,8 @@ class Session:
             self.move(opp, "rejected" if d.verdict == "reject" else "abstained", d.reason, t, "none", d.params)
             return
         self.move(opp, "qualified", d.reason, t, "risk_check", d.params)
-        alert(self.c, self.o, "info", "opportunity_qualified", f"qualified:{opp['id']}", self.run["mode"], {"symbol": ins["symbol"], "exchange": self.ex.id}, f"opportunities/{opp['id']}")
+        if not self.quiet:
+            alert(self.c, self.o, "info", "opportunity_qualified", f"qualified:{opp['id']}", self.run["mode"], {"symbol": ins["symbol"], "exchange": self.ex.id}, f"opportunities/{opp['id']}")
         self.submit(opp, dec, v, d, bars[-1], t, e)
 
     def near(self, d):
@@ -424,7 +465,9 @@ class Session:
         return p and p["limits"]
 
     def account(self):
-        return one(self.c, "select * from accounts where owner_id = %s and space = %s and exchange_id = %s", self.o["owner_id"], self.o["space"], self.ex.id)
+        if self.run["account_id"]:
+            return one(self.c, "select * from accounts where id = %s", self.run["account_id"])
+        return one(self.c, "select * from accounts where owner_id = %s and space = %s and exchange_id = %s and purpose = 'main'", self.o["owner_id"], self.o["space"], self.ex.id)
 
     def book(self, acc, filling=None) -> Book:
         """The account now. Money promised to waiting orders, other than the one being filled, is already taken."""
@@ -434,6 +477,9 @@ class Session:
         exposure = sum(float(p["qty"]) * float(p["last_price"]) for p in pos)
         flows = sum(float(x["amount"]) for x in led if x["kind"] in ("deposit", "withdrawal"))
         closed = rows(self.c, "select net, closed_at from positions where account_id = %s and closed_at is not null order by closed_at", acc["id"])
+        if self.run["comparison_id"]:   # every run of a comparison starts afresh from the same capital, whatever this account did before
+            flows = float(self.cp["capital"])
+            closed = rows(self.c, "select p.net, p.closed_at from positions p join opportunities q on q.id = p.opportunity_id where q.run_id = %s and p.closed_at is not null order by p.closed_at", self.run["id"])
         run_eq = peak = flows   # drawdown is measured on trading results; deposits do not hide a loss
         for x in closed:
             run_eq += float(x["net"])
@@ -455,7 +501,11 @@ class Session:
     def submit(self, opp, dec, v, d, bar, t, e):
         def refuse(why, params=None):
             self.move(opp, "qualified", why, t, "blocked_by_risk", params)
+            if self.quiet:
+                return
             alert(self.c, self.o, "warning", "order_refused", f"refused:{opp['id']}", self.run["mode"], {"symbol": self.instruments[opp["instrument_id"]]["symbol"], "reason": why}, f"opportunities/{opp['id']}")
+        if why := self.permitted("submit"):
+            return refuse(why)
         if t >= self.run["closes_at"]:
             return refuse("risk.market_closed")   # a delayed bar can arrive when no later open is left to fill at
         acc, pol = self.account(), self.policy()
@@ -488,7 +538,7 @@ class Session:
         costs, stop, asked, qty, info = Costs(**order["costs"]), float(order["stop"]), float(order["qty"]), 0.0, {}
         if b.missing:
             why = "data.bars"
-        elif not (why := self.stopped()):
+        elif not (why := self.permitted("fill") or self.stopped()):
             if costs.buy(b.o) <= stop:
                 why = "risk.gap_through_stop"
             else:
@@ -508,15 +558,17 @@ class Session:
         self.move(opp, "in_position", "filled" if qty == asked else "filled_reduced", t, "manage_position", {"price": round(entry, 4), "qty": qty} | ({} if qty == asked else {"asked": asked}))
 
     def mine(self, iid):
-        return self.o["owner_id"], self.o["space"], iid, self.run["id"], self.run["mode"]
+        r = self.run
+        return self.o["owner_id"], self.o["space"], iid, r["id"], r["comparison_id"] is None, r["mode"], r["account_id"], r["account_id"]
 
     def settle(self, iid, bars, t, last):
         """Apply the exit rules to the open position. Stops and targets are resting orders, so they fill at market time."""
+        for pos in rows(self.c, f"select p.*, a.costs, v.spec {MINE} order by p.opened_at, p.id", *self.mine(iid)):   # one per account at most
+            self.settle_one(pos, iid, bars, t, last)
+
+    def settle_one(self, pos, iid, bars, t, last):
         b = bars[-1]
         at = utc(b.end)
-        pos = one(self.c, f"select p.*, a.costs, v.spec {MINE}", *self.mine(iid))
-        if not pos:
-            return
         if b.missing:
             alert(self.c, self.o, "critical", "position_unpriced", f"unpriced:{pos['id']}:{b.t // 3600}", self.run["mode"], {"symbol": self.instruments[iid]["symbol"]}, f"opportunities/{pos['opportunity_id']}")
             seen = [x for x in bars if not x.missing]
@@ -534,9 +586,11 @@ class Session:
         fee = costs.fee(qty * x[0])
         net = qty * (x[0] - entry) - float(pos["fees"]) - fee
         sell = insert(self.c, "orders", **self.o, account_id=pos["account_id"], opportunity_id=pos["opportunity_id"], instrument_id=iid, side="sell", qty=qty, status="filled", reason=x[1], requested_at=at, filled_at=at, price=x[0], fee=fee, slippage=0, idempotency_key=f"sell:{pos['id']}")
-        self.c.execute("update positions set closed_at = %s, exit = %s, exit_reason = %s, fees = fees + %s, net = %s, last_price = %s, bars_held = %s, updated_at = %s where id = %s", (at, x[0], x[1], fee, net, x[0], held, t, pos["id"]))
+        self.c.execute("update positions set closed_at = %s, exit = %s, exit_reason = %s, fees = fees + %s, net = %s, last_price = %s, bars_held = %s, updated_at = %s, exit_run_id = %s where id = %s", (at, x[0], x[1], fee, net, x[0], held, t, self.run["id"], pos["id"]))
         self.book_cash(pos["account_id"], sell["id"], at, [("sell", qty * x[0]), ("fee", -fee)], f"sell:{pos['id']}")
         self.move({"id": pos["opportunity_id"]}, "closed", "exit." + x[1], t, "review", {"net": round(net, 2), "currency": self.ex.currency})
+        if self.quiet:
+            return
         alert(self.c, self.o, "info", "position_closed", f"closed:{pos['id']}", self.run["mode"], {"symbol": self.instruments[iid]["symbol"], "net": round(net, 2), "currency": self.ex.currency}, f"opportunities/{pos['opportunity_id']}")
 
     def book_cash(self, acc, order, at, items, key):
@@ -566,7 +620,14 @@ class Session:
             "next_session": {"date": day.isoformat(), "items": [x | {"instrument_id": str(x["instrument_id"])} for x in (self.screen(t) if self.route else [])]},
         }
         from .db import J
+        if self.run["comparison_id"]:
+            from . import agents
+            report |= agents.end_conditions(self)
         self.c.execute("update session_runs set report = %s where id = %s", (J(report), run_id))
+        if self.run["account_id"]:   # what an agent did on its own account changes no strategy and suspends nothing for the others
+            if not self.quiet:
+                alert(self.c, self.o, "info", "session_report", f"report:{run_id}", self.run["mode"], {"exchange": self.ex.id, "net": report["net"], "currency": self.ex.currency}, f"sessions/{run_id}")
+            return
         blocked = [h for h in passed if h["condition"] and h["r"] is not None]
         if blocked and act:
             k = blocked[0]["condition"]
@@ -628,7 +689,11 @@ def run_schedules(c, now: datetime) -> int:
             window = ex.session(today)
             lead = timedelta(minutes=30)
             if window and window[0] - lead <= now < window[1]:
-                run = start(c, own(s), ex.id, today, "monitor", now=now)
+                if s["grant_ref"]:
+                    from . import agents
+                    run = agents.scheduled(c, s, ex.id, today, now)
+                else:
+                    run = start(c, own(s), ex.id, today, "monitor", now=now)
                 if run:
                     n += 1
                     if now > window[0] + timedelta(minutes=16):

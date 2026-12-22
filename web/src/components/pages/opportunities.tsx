@@ -146,6 +146,12 @@ export function SessionPage({ id }: { id: string }) {
             sub={
               <>
                 <Day v={s.session_date} /> · {t(`mode.${s.mode}`)}
+                {s.runner && (
+                  <>
+                    {' '}
+                    · <bdi>{s.runner}</bdi>
+                  </>
+                )}
               </>
             }
           >

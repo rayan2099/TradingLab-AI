@@ -58,6 +58,8 @@ const PG: Record<string, [number, string]> = {
   TL005: [409, 'risk.no_policy'],
   TL006: [422, 'connect.role_not_allowed'],
   TL007: [409, 'connect.disconnected'],
+  TL008: [409, 'agent.not_eligible'],
+  TL009: [409, 'agent.no_grant'],
   '23505': [409, 'db.duplicate'],
   '23503': [404, 'task.record_not_found'],
   '23514': [422, 'form.invalid'],

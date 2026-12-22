@@ -91,7 +91,7 @@ def create_experiment(c, o, task_id, name, kind, snap, split, version_ids, basel
     """Record the full configuration before anything is computed."""
     crit = one(c, "select * from criteria where owner_id = %s and space = %s and exchange_id = %s order by version desc limit 1", o["owner_id"], o["space"], snap["exchange_id"])
     pol = one(c, "select * from risk_policies where owner_id = %s and space = %s and exchange_id = %s order by version desc limit 1", o["owner_id"], o["space"], snap["exchange_id"])
-    acc = one(c, "select * from accounts where owner_id = %s and space = %s and exchange_id = %s", o["owner_id"], o["space"], snap["exchange_id"])
+    acc = one(c, "select * from accounts where owner_id = %s and space = %s and exchange_id = %s and purpose = 'main'", o["owner_id"], o["space"], snap["exchange_id"])
     if not pol or policy_error(pol["limits"]):
         raise Refused("lab.no_risk_policy")
     if not acc:

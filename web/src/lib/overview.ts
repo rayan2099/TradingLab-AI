@@ -53,7 +53,7 @@ const GATES: { stage: string; key: string; sql: string; link: string }[] = [
   {
     stage: 'paper',
     key: 'forward_sample',
-    sql: "(select count(*) >= 30 from positions p join opportunities o on o.id = p.opportunity_id join session_runs r on r.id = o.run_id where p.space = $1 and p.closed_at is not null and r.mode = 'monitor')",
+    sql: "(select count(*) >= 30 from positions p join opportunities o on o.id = p.opportunity_id join session_runs r on r.id = o.run_id where p.space = $1 and p.closed_at is not null and r.account_id is null and r.mode = 'monitor')",
     link: 'portfolio?tab=positions&open=no',
   },
   { stage: 'execution', key: 'kill_tested', sql: 'exists (select 1 from kill_switches where space = $1 and active)', link: 'portfolio?tab=risk' },
@@ -94,11 +94,11 @@ export async function performance(q: Q, space: Space, market?: string) {
   const paper = await q(
     `select a.exchange_id, a.currency, r.mode, count(*) trades, sum(p.net) net, sum(p.fees) fees, count(*) filter (where p.net > 0) wins, min(p.opened_at) first, max(p.closed_at) last,
        (select sum(amount) from ledger l where l.account_id = a.id and l.kind in ('deposit', 'withdrawal')) capital
-     from positions p join accounts a on a.id = p.account_id join opportunities o on o.id = p.opportunity_id join session_runs r on r.id = o.run_id where p.space = $1 and p.closed_at is not null and ($2::text is null or a.exchange_id = $2) group by a.id, a.exchange_id, a.currency, r.mode order by 1, 3`,
+     from positions p join accounts a on a.id = p.account_id join opportunities o on o.id = p.opportunity_id join session_runs r on r.id = o.run_id where p.space = $1 and a.purpose = 'main' and p.closed_at is not null and ($2::text is null or a.exchange_id = $2) group by a.id, a.exchange_id, a.currency, r.mode order by 1, 3`,
     [space, market || null],
   );
   const curve = await q<{ account_id: string; net: number; capital: number; exchange_id: string; mode: string }>(
-    `select p.account_id, p.net, a.exchange_id, r.mode, (select sum(amount) from ledger l where l.account_id = a.id and l.kind in ('deposit', 'withdrawal')) capital from positions p join accounts a on a.id = p.account_id join opportunities o on o.id = p.opportunity_id join session_runs r on r.id = o.run_id where p.space = $1 and p.closed_at is not null order by p.closed_at`,
+    `select p.account_id, p.net, a.exchange_id, r.mode, (select sum(amount) from ledger l where l.account_id = a.id and l.kind in ('deposit', 'withdrawal')) capital from positions p join accounts a on a.id = p.account_id join opportunities o on o.id = p.opportunity_id join session_runs r on r.id = o.run_id where p.space = $1 and a.purpose = 'main' and p.closed_at is not null order by p.closed_at`,
     [space],
   );
   const dd = new Map<string, { eq: number; peak: number; dd: number }>();
@@ -159,7 +159,7 @@ export async function shell(q: Q, space: Space, userId: string) {
     'select id, name, status, state, kind, provider_key, last_ok_at, last_error, fault from connections where space = $1 order by created_at',
     [space],
   );
-  const accounts = await q('select id, name, exchange_id, currency, mode from accounts where space = $1 order by exchange_id', [space]);
+  const accounts = await q("select id, name, exchange_id, currency, mode from accounts where space = $1 and purpose = 'main' order by exchange_id", [space]);
   const kills = await q('select connection_id, active, reason, actor, created_at from kill_now where space = $1 and active', [space]);
   const [n] = await q('select count(*) n from alerts where space = $1 and read_at is null', [space]);
   return {
@@ -193,7 +193,7 @@ export async function overview(q: Q, space: Space, market?: string, platform?: s
     return out;
   };
   const next = await q(
-    "select distinct on (exchange_id) id, exchange_id, report->'next_session' next from session_runs where space = $1 and report is not null and ($2::text is null or exchange_id = $2) order by exchange_id, created_at desc",
+    "select distinct on (exchange_id) id, exchange_id, report->'next_session' next from session_runs where space = $1 and account_id is null and report is not null and ($2::text is null or exchange_id = $2) order by exchange_id, created_at desc",
     [space, market || null],
   );
   return {

@@ -116,7 +116,7 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
   session: async (q, space, id) => {
     const session = need(
       await q(
-        'select x.*, e.name_ar, e.name_en, e.currency, e.tz, e.calendar_status, e.synthetic from session_runs x join exchanges e on e.id = x.exchange_id where x.id = $1 and x.space = $2',
+        'select x.*, e.name_ar, e.name_en, e.currency, e.tz, e.calendar_status, e.synthetic, b.display_name runner, b.grant_ref is not null by_agent from session_runs x join exchanges e on e.id = x.exchange_id left join agent_run_attribution b on b.run_id = x.id where x.id = $1 and x.space = $2',
         [id, space],
       ),
     );
@@ -151,7 +151,7 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
       [id],
     );
     const paper = await q(
-      'select i.exchange_id, i.currency, count(*) trades, sum(p.net) net, sum(p.fees) fees, min(p.opened_at) first, max(p.closed_at) last from positions p join instruments i on i.id = p.instrument_id where p.strategy_version_id = $1 and p.closed_at is not null group by 1, 2',
+      "select i.exchange_id, i.currency, count(*) trades, sum(p.net) net, sum(p.fees) fees, min(p.opened_at) first, max(p.closed_at) last from positions p join instruments i on i.id = p.instrument_id join accounts a on a.id = p.account_id where p.strategy_version_id = $1 and a.purpose = 'main' and p.closed_at is not null group by 1, 2",
       [id],
     );
     const rules = await q(

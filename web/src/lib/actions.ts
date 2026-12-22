@@ -121,21 +121,64 @@ async function newVersion(
 
 export const ACTIONS: Record<string, Action> = {
   ...CONNECT_ACTIONS,
+  /* ---------------------------------------------------------------- agents */
+  // The database checks the evidence again and orders this against running agent steps (tl.check_permission).
   'agent.permission': act(z.object({ id, active: z.boolean(), previous: id.nullable() }), async (c, i) => {
-    await c.q('select pg_advisory_xact_lock(hashtextextended($1::text,0))', [i.id]);
-    const check = await one<{ eligible: boolean; latest: string | null }>(
+    const a = await one<{ latest: string | null }>(
       c.q,
-      `select (a.expires_at>clock_timestamp() and a.passed @> array['learn','observe','reason','discover','verify']
-        and not exists(select 1 from agent_assessments b where b.owner_id=a.owner_id and b.space=a.space
-          and b.account_id=a.account_id and b.agent_key=a.agent_key and b.version_key=a.version_key
-          and (b.created_at,b.id)>(a.created_at,a.id))) as eligible,
-        (select id from agent_permissions p where p.assessment_id=a.id order by p.seq desc limit 1) as latest
-       from agent_assessments a where a.id=$1 and a.space=$2`,
+      `select tl.agent_lock(a.owner_id, a.space, a.account_id, a.agent_key, a.version_key),
+         (select id from agent_permissions p where p.assessment_id = a.id order by p.seq desc limit 1) latest
+       from agent_assessments a where a.id = $1 and a.space = $2`,
       [i.id, c.space],
     );
-    if (check.latest !== i.previous || (i.active && !check.eligible)) throw new ApiError(409, 'task.wrong_state');
-    return one<{ id: string }>(c.q, 'insert into agent_permissions(space,assessment_id,approved) values ($1,$2,$3) returning id', [c.space, i.id, i.active]);
+    if (a.latest !== i.previous) throw new ApiError(409, 'task.wrong_state');
+    return one<{ id: string }>(c.q, 'insert into agent_permissions (space, assessment_id, approved) values ($1, $2, $3) returning id', [
+      c.space,
+      i.id,
+      i.active,
+    ]);
   }),
+  'agent.assess': act(
+    z.object({ exchange_id: market, runtime: z.string().regex(/^(model|synthetic\.[a-z]+)$/), connection_id: id.optional(), requestId }),
+    async (c, i) => {
+      if (i.runtime !== 'model') sandboxOnly(c);
+      else if (!i.connection_id) throw new ApiError(422, 'form.invalid');
+      else await owned(c, 'connections', i.connection_id);
+      const { requestId: r, ...input } = i;
+      return task(c, 'agent.assess', input, `assess:${r}`);
+    },
+  ),
+  'agent.session': act(z.object({ permission_id: id, exchange_id: market, date: day, speed: z.number().min(1).max(100000), requestId }), async (c, i) => {
+    const { requestId: r, ...input } = i;
+    await owned(c, 'agent_permissions', i.permission_id);
+    return task(c, 'agent.session', input, `agent-session:${r}`);
+  }),
+  'agent.compare': act(
+    z.object({
+      exchange_id: market,
+      dates: z.array(day).min(1).max(20),
+      capital: z.number().positive().max(1e9),
+      permission_ids: z.array(id).max(6),
+      include_rules: z.boolean(),
+      requestId,
+    }),
+    async (c, i) => {
+      const { requestId: r, ...input } = i;
+      if (i.permission_ids.length + Number(i.include_rules) < 2) throw new ApiError(422, 'compare.members');
+      for (const p of i.permission_ids) await owned(c, 'agent_permissions', p);
+      return task(c, 'agent.compare', input, `agent-compare:${r}`);
+    },
+  ),
+  // Choosing who runs a schedule grants nothing: the permission is checked when the session starts and at every step after it.
+  'agent.schedule': act(z.object({ exchange_id: market, permission_id: id.nullable() }), async (c, i) => {
+    if (i.permission_id) await owned(c, 'agent_permissions', i.permission_id);
+    await c.q(
+      `insert into schedules (space, exchange_id, paused, grant_ref) values ($1, $2, true, $3) on conflict (owner_id, space, exchange_id) do update set grant_ref = excluded.grant_ref, updated_at = now()`,
+      [c.space, i.exchange_id, i.permission_id],
+    );
+    return {};
+  }),
+
   /* ---------------------------------------------------------------- sandbox */
   'sandbox.start': act(z.object({ requestId }), async (c, i) => {
     sandboxOnly(c);
@@ -399,7 +442,8 @@ export const ACTIONS: Record<string, Action> = {
       ]);
       if (i.op === 'resume') {
         const [external] = await c.q('select 1 from agent_run_attribution where run_id=$1 and space=$2 and grant_ref is not null', [i.id, c.space]);
-        if (external) throw new ApiError(409, 'task.wrong_state');
+        // an agent continues only after the worker has read its permission again
+        if (external && r.status === 'paused') return task(c, 'agent.resume', { session_id: i.id }, `agent-resume:${i.id}:${Date.now()}`);
       }
       if (!(i.op === 'resume' ? ['paused'] : ['running', 'paused']).includes(r.status)) throw new ApiError(409, 'task.wrong_state');
       if (i.op === 'cancel') {

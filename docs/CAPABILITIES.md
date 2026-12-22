@@ -31,6 +31,16 @@ Status words used in every document: **مقترح** proposed · **منفّذ** i
 | Rules from the whole of a long lesson | مختبر محليًا with a simulated extractor | A real model needs your key and a budget |
 | Written assignments in Arabic and English | مختبر محليًا | Six kinds of job in listed wordings. Other wordings need a model with a budget, and your confirmation. |
 
+## Agents
+
+| Ability | Status | Limit |
+| --- | --- | --- |
+| Five tests, owner permission and own paper account for every agent | مختبر محليًا | Two synthetic agents and a stand-in model server |
+| Fair comparison and permanent history | مختبر محليًا | Synthetic prices |
+| A real model as an agent | غير متحقق | Needs your key, its prices and an approved budget |
+
+Details: [AGENT_RUNTIME.md](AGENT_RUNTIME.md).
+
 ## Markets
 
 | Market | Status | Note |

@@ -936,7 +936,10 @@ export const UI: Pairs = {
     ],
     set_budget: ['اعتماد حد للإنفاق', 'Approve a spending limit'],
     sandbox: ['التجربة المعزولة', 'Isolated sandbox'],
-    reset_note: ['يمسح كل ما في التجربة. لا يمس مساحة العمل الحقيقي.', 'Erases everything in the sandbox. Real work is not touched.'],
+    reset_note: [
+      'يمسح كل ما في التجربة، ويبقى سجل أداء الوكلاء محفوظًا. لا يمس مساحة العمل الحقيقي.',
+      'Erases everything in the sandbox. The agents’ performance history is kept. Real work is not touched.',
+    ],
     reset: ['امسح التجربة', 'Erase the sandbox'],
     audit: ['سجل الإجراءات', 'Action log'],
   },

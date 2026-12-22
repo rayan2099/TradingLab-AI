@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { agentReport } from '@/lib/agents-performance';
+import { accessHistory, agentAccess, agentHistory, agentReport } from '@/lib/agents-performance';
 import { runAction } from '@/lib/actions';
 import { connections, impact, sessionReadiness } from '@/lib/connect';
 import { ApiError, asUser } from '@/lib/db';
@@ -22,8 +22,16 @@ export async function GET(req: Request, { params }: P) {
     const args = { filters, q, sort, dir, page: Number(page) || 1, size: Number(size) || 25 };
     const [what, key, id] = path;
     return await asUser(user, async (db) => {
-      if (what === 'agents-performance' && path.length === 1) {
-        return NextResponse.json(await agentReport(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
+      if (what === 'agents-performance' && path.length <= 2) {
+        const parts = {
+          report: () => agentReport(db, space, filters),
+          history: () => agentHistory(db, space, filters),
+          access: () => agentAccess(db, space),
+          log: async () => ({ rows: await accessHistory(db, space, filters.before) }),
+        };
+        const part = key ?? 'report';
+        if (!Object.hasOwn(parts, part)) throw new ApiError(404, 'page.not_found');
+        return NextResponse.json(await parts[part as keyof typeof parts](), { headers: { 'Cache-Control': 'private, no-store' } });
       }
       if (what === 'list') return NextResponse.json(await list(db, space, key, args));
       if (what === 'export') {
