@@ -40,9 +40,9 @@ export const RESOURCES: Record<string, Resource> = {
   },
   connections: {
     from: 'connections x',
-    cols: 'x.id, x.name, x.provider_key, x.kind, x.status, x.capabilities, x.fault, x.last_ok_at, x.last_checked_at, x.last_error, x.requests, x.created_at',
+    cols: 'x.id, x.name, x.provider_key, x.kind, x.status, x.state, x.channel, x.account_mask, x.quote_at, x.delay_seconds, x.capabilities, x.fault, x.last_ok_at, x.last_checked_at, x.last_error, x.requests, x.created_at',
     search: ['x.name', 'x.provider_key'],
-    filters: { status: 'x.status = ?', kind: 'x.kind = ?' },
+    filters: { status: 'x.status = ?', state: 'x.state = ?', kind: 'x.kind = ?' },
     sort: { name: 'x.name', last_ok_at: 'x.last_ok_at' },
     order: 'x.created_at',
   },
@@ -63,7 +63,7 @@ export const RESOURCES: Record<string, Resource> = {
   },
   opportunities: {
     from: `opportunities x join instruments i on i.id = x.instrument_id join strategy_current v on v.id = x.strategy_version_id join session_runs r on r.id = x.run_id
-      join exchanges e on e.id = i.exchange_id left join routes t on t.exchange_id = i.exchange_id and t.owner_id = x.owner_id and t.space = x.space left join connections c on c.id = t.primary_id`,
+      join exchanges e on e.id = i.exchange_id left join routes t on t.exchange_id = i.exchange_id and t.owner_id = x.owner_id and t.space = x.space and t.mode = 'any' left join connections c on c.id = t.primary_id`,
     cols: `x.id, i.symbol, i.exchange_id, c.name platform, ${VERSION_NAME}, x.strategy_version_id, x.timeframe, x.state, x.reason, x.params, x.next_action, x.priority, x.signal_at, x.updated_at, r.mode, r.session_date, x.run_id, e.tz`,
     search: ['i.symbol', 'v.name_ar', 'v.name_en'],
     filters: {
@@ -189,7 +189,7 @@ export const RESOURCES: Record<string, Resource> = {
     from: 'tasks x',
     cols: `x.id, x.kind, x.title, x.status, x.block_code, x.error_code, x.attempts, x.exploration, x.created_at, x.updated_at, (select sum(usd) from cost_entries c where c.task_id = x.id and c.kind = 'actual') usd`,
     search: ['x.kind', 'x.title'],
-    filters: { status: 'x.status = ?', kind: 'x.kind = ?' },
+    filters: { status: 'x.status = ?', state: 'x.state = ?', kind: 'x.kind = ?' },
     sort: { created_at: 'x.created_at', updated_at: 'x.updated_at' },
     order: 'x.created_at desc',
   },

@@ -33,3 +33,6 @@ export async function readJson(req: Request, max = 3_000_000) {
     throw new ApiError(400, 'form.invalid');
   }
 }
+
+/** The address people open. Sign-in with a provider returns here, so it is configured, never taken from a request. */
+export const publicUrl = () => (process.env.PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, '');

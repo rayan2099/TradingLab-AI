@@ -16,6 +16,9 @@ export default async function Page({
   if (!isSpace(space)) notFound();
   if (!(await currentUser().catch(() => null)))
     redirect(`/login?next=${encodeURIComponent(`/${space}/${path.join('/')}?${new URLSearchParams(await searchParams)}`)}`);
+  // addresses used before connections moved into one place
+  const query = await searchParams;
+  if (path.join('/') === 'markets' && (query.add || query.tab === 'routing')) redirect(`/${space}/settings/connections${query.add ? '?add=1' : ''}`);
   const lang = (await cookies()).get('tl_lang')?.value === 'en' ? 'en' : 'ar';
   return (
     <Suspense>

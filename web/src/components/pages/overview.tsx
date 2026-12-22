@@ -302,7 +302,7 @@ export function OverviewPage() {
                       <A className="btn main" to="library?tab=sources&add=1">
                         {t('start.source')}
                       </A>
-                      <A className="btn" to="markets?add=1">
+                      <A className="btn" to="settings/connections?add=1">
                         {t('start.connect')}
                       </A>
                       <Link className="btn" href="/sandbox/overview">

@@ -1,38 +1,11 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { ApiError, type Q } from './db';
+import { act, day, id, market, one, opt, owned, requestId, sandboxOnly, task, text, type Action, type Ctx } from './action-kit';
+import { CONNECT_ACTIONS } from './connect';
+import { ApiError } from './db';
 import { webhookSecret } from './auth';
-import type { Space } from './http';
 import { CRITERIA, LIMITS, ranged, simpleSpec, specDiff, stable, type Spec } from './spec';
-
-export type Ctx = { q: Q; space: Space; user: string };
-const id = z.uuid();
-const text = (max: number) => z.string().trim().min(1).max(max);
-const opt = (max: number) => z.string().trim().max(max).optional().default('');
-const market = z.string().regex(/^[A-Z]{4}$/);
-const day = z.iso.date();
-/** Sent once per user gesture; repeating the same request never creates a second task. */
-const requestId = z.uuid();
-
-const one = async <T = Record<string, never>>(q: Q, sql: string, args: unknown[]): Promise<T> => {
-  const [r] = await q<T>(sql, args);
-  if (!r) throw new ApiError(404, 'task.record_not_found');
-  return r;
-};
-const owned = (c: Ctx, table: string, rid: string) => one<{ id: string }>(c.q, `select id from ${table} where id = $1 and space = $2`, [rid, c.space]);
-
-async function task(c: Ctx, kind: string, input: unknown, key: string, extra: { title?: string; exploration?: boolean } = {}) {
-  const r = await c.q<{ id: string }>(
-    'insert into tasks (space, kind, input, idempotency_key, title, exploration) values ($1, $2, $3, $4, $5, $6) on conflict (owner_id, space, idempotency_key) do nothing returning id',
-    [c.space, kind, JSON.stringify(input), key, extra.title ?? null, extra.exploration ?? false],
-  );
-  if (r[0]) return { task_id: r[0].id };
-  return { task_id: (await one<{ id: string }>(c.q, 'select id from tasks where space = $1 and idempotency_key = $2', [c.space, key])).id, repeated: true };
-}
-const sandboxOnly = (c: Ctx) => {
-  if (c.space !== 'sandbox') throw new ApiError(403, 'space.sandbox_only');
-};
 
 function split(body: string) {
   const out: [number, number, string][] = [];
@@ -155,14 +128,8 @@ async function newVersion(
   return v.id;
 }
 
-type Action = { input: z.ZodType; audit?: boolean; run: (c: Ctx, i: never) => Promise<unknown> };
-const act = <S extends z.ZodType>(input: S, run: (c: Ctx, i: z.output<S>) => Promise<unknown>, audit = true): Action => ({
-  input,
-  run: run as Action['run'],
-  audit,
-});
-
 export const ACTIONS: Record<string, Action> = {
+  ...CONNECT_ACTIONS,
   /* ---------------------------------------------------------------- sandbox */
   'sandbox.start': act(z.object({ requestId }), async (c, i) => {
     sandboxOnly(c);
@@ -396,21 +363,14 @@ export const ACTIONS: Record<string, Action> = {
     await owned(c, 'connections', i.id);
     return task(c, 'connection.test', { connection_id: i.id }, `test:${i.requestId}`);
   }),
-  'connection.set': act(z.object({ id, op: z.enum(['suspend', 'resume', 'disconnect', 'break', 'repair']) }), async (c, i) => {
-    await owned(c, 'connections', i.id);
+  'connection.set': act(z.object({ id, op: z.enum(['suspend', 'resume', 'break', 'repair']) }), async (c, i) => {
+    const now = await one<{ status: string }>(c.q, 'select status from connections where id = $1 and space = $2', [i.id, c.space]);
+    if (now.status === 'disconnected') throw new ApiError(409, 'connect.disconnected');
     if (i.op === 'break' || i.op === 'repair') {
       sandboxOnly(c);
       await c.q('update connections set fault = $2 where id = $1', [i.id, i.op === 'break']);
-    } else
-      await c.q('update connections set status = $2 where id = $1', [i.id, { suspend: 'suspended', resume: 'not_tested', disconnect: 'disconnected' }[i.op]]);
+    } else await c.q('update connections set status = $2 where id = $1', [i.id, { suspend: 'suspended', resume: 'not_tested' }[i.op]]);
     if (i.op === 'resume' || i.op === 'repair') await task(c, 'connection.test', { connection_id: i.id }, `test:${i.id}:${Date.now()}`);
-    return {};
-  }),
-  'route.set': act(z.object({ exchange_id: market, primary_id: id, fallback_id: id.nullable() }), async (c, i) => {
-    await c.q(
-      'insert into routes (space, exchange_id, primary_id, fallback_id) values ($1,$2,$3,$4) on conflict (owner_id, space, exchange_id) do update set primary_id = excluded.primary_id, fallback_id = excluded.fallback_id, updated_at = now()',
-      [c.space, i.exchange_id, i.primary_id, i.fallback_id],
-    );
     return {};
   }),
   'webhook.secret': act(z.object({ id }), async (c, i) => {
@@ -437,11 +397,19 @@ export const ACTIONS: Record<string, Action> = {
         [i.exchange_id],
       );
       if (e.synthetic !== (c.space === 'sandbox')) throw new ApiError(422, 'space.wrong_market');
-      return one(
+      const r = await one<{ id: string }>(
         c.q,
         'insert into instruments (space, exchange_id, symbol, name_ar, name_en, currency, tick, lot) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id',
         [c.space, i.exchange_id, i.symbol.toUpperCase(), i.name_ar, i.name_en, e.currency, i.tick ?? e.tick, i.lot ?? e.lot],
       );
+      // connected providers that cover this market start reading the new instrument too
+      await c.q(
+        `insert into instrument_aliases (space, instrument_id, connection_id, provider_symbol)
+         select $1, $2, x.id, case when jsonb_array_length(x.capabilities->'markets') = 1 then $3 else $3 || '@' || $4 end from connections x
+         where x.space = $1 and x.kind = 'market_data' and x.status <> 'disconnected' and x.capabilities->'markets' ? $4 on conflict do nothing`,
+        [c.space, r.id, i.symbol.toUpperCase(), i.exchange_id],
+      );
+      return r;
     },
   ),
   'candles.import': act(
@@ -738,8 +706,23 @@ export async function runAction(c: Ctx, name: string, raw: unknown) {
     const safe = Object.fromEntries(
       Object.entries(d).filter(
         ([k, v]) =>
-          ['op', 'verdict', 'active', 'paused', 'stage', 'split', 'limit_usd', 'limits', 'spec', 'provider_key', 'speed', 'kind'].includes(k) &&
-          v !== undefined,
+          [
+            'op',
+            'verdict',
+            'active',
+            'paused',
+            'stage',
+            'split',
+            'limit_usd',
+            'limits',
+            'spec',
+            'provider_key',
+            'speed',
+            'kind',
+            'role',
+            'mode',
+            'channel',
+          ].includes(k) && v !== undefined,
       ),
     );
     await c.q("insert into audit_log (space, actor, action, target, detail) values ($1, 'owner', $2, $3, $4)", [c.space, name, target, JSON.stringify(safe)]);

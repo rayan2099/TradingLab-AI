@@ -1,7 +1,7 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { A, Badge, Card, Empty, Facts, Fold, Form, PageHead, State, Time, WithReason, rid, useAct, useApi, useApp, useT, type Row } from '../core';
+import { A, Badge, Card, Empty, Facts, Fold, Form, Num, PageHead, State, Time, WithReason, rid, useAct, useApi, useApp, useT, type Row } from '../core';
 import { List, Plain, Tabs } from '../table';
 import { SandboxStart } from './overview';
 
@@ -10,25 +10,21 @@ const CAPS = ['historical', 'live', 'delayed', 'alerts', 'account_read', 'paper'
 export function MarketsPage() {
   const { t, pick } = useT();
   const { shell, space } = useApp();
-  const { act, busy } = useAct();
+  const { act } = useAct();
   const sp = useSearchParams();
   const tab = sp.get('tab') ?? 'connections';
   const inst = useApi('list/instruments?size=500');
-  const kinds = space === 'sandbox' ? ['synthetic_alpha', 'synthetic_beta', 'webhook_alerts'] : ['file_import', 'webhook_alerts'];
   const ex = (shell?.exchanges ?? []) as Row[];
   const conns = (shell?.connections ?? []) as Row[];
   const feeds = conns.filter((c) => c.kind === 'market_data' && c.status !== 'disconnected');
-  const both = async () => {
-    for (const [k, n] of [
-      ['synthetic_alpha', 'Alpha Feed'],
-      ['synthetic_beta', 'Beta Feed'],
-    ])
-      if (!feeds.some((f) => f.provider_key === k)) await act('connection.add', { provider_key: k, name: n, requestId: rid() });
-  };
   return (
     <>
-      <PageHead title={t('nav.markets')} sub={t('markets.sub')} />
-      <Tabs tabs={['connections', 'instruments', 'routing', 'incidents', 'calendar']} dict="markets_tab" />
+      <PageHead title={t('nav.markets')} sub={t('markets.sub')}>
+        <A className="btn main" to="settings/connections">
+          {t('connect.manage')}
+        </A>
+      </PageHead>
+      <Tabs tabs={['connections', 'instruments', 'incidents', 'calendar']} dict="markets_tab" />
       {tab === 'connections' && (
         <>
           {space === 'sandbox' && inst.data?.total === 0 && (
@@ -39,37 +35,20 @@ export function MarketsPage() {
               </div>
             </Card>
           )}
-          {space === 'sandbox' && !!inst.data?.total && feeds.length < 2 && (
-            <Card title={t('markets.demo_title')}>
-              <p>{t('markets.demo')}</p>
-              <div>
-                <button className="btn main" disabled={busy} onClick={both}>
-                  {t('markets.connect_both')}
-                </button>
-              </div>
-            </Card>
-          )}
           <List
             name="connections"
             link={(x) => `markets/${x.id}`}
-            actions={(x) => <ConnButtons x={x} />}
             cols={[
               { k: 'name' },
               { k: 'provider_key', as: 'code:provider' },
-              { k: 'status', as: 'badge:conn' },
+              { k: 'state', as: 'badge:conn', label: 'col.status' },
+              { k: 'delay_min', cell: (x) => <Num v={x.delay_seconds == null ? null : x.delay_seconds / 60} d={0} /> },
               { k: 'caps', label: 'col.capabilities', cell: (x) => <Caps c={x.capabilities} /> },
               { k: 'last_ok_at', as: 'time' },
               { k: 'last_error', as: 'code:conn_error' },
             ]}
           />
-          <Fold k="markets.add" open={sp.get('add') === '1'}>
-            <Form
-              fields={[{ k: 'provider_key', type: 'select', options: kinds.map((k) => [k, t(`provider.${k}`)]) }, { k: 'name' }]}
-              submit="markets.add"
-              onSubmit={(v) => act('connection.add', { ...v, requestId: rid() })}
-            />
-            <p className="small muted">{t('markets.add_note')}</p>
-          </Fold>
+          <p className="small muted">{t('markets.health_note')}</p>
           {space === 'work' && <ImportCard feeds={feeds} instruments={(inst.data?.rows as Row[]) ?? []} />}
         </>
       )}
@@ -104,14 +83,6 @@ export function MarketsPage() {
             />
           </Fold>
         </>
-      )}
-      {tab === 'routing' && (
-        <Card title={t('markets_tab.routing')}>
-          <p className="muted">{t('routing.note')}</p>
-          {ex.map((e) => (
-            <Routing key={e.id + e.primary_id + e.fallback_id} e={e} feeds={feeds} />
-          ))}
-        </Card>
       )}
       {tab === 'incidents' && (
         <List
@@ -189,38 +160,6 @@ function ConnButtons({ x }: { x: Row }) {
     </span>
   );
 }
-function Routing({ e, feeds }: { e: Row; feeds: Row[] }) {
-  const { t, pick } = useT();
-  const { act, busy } = useAct();
-  const [p, setP] = useState(e.primary_id ?? '');
-  const [f, setF] = useState(e.fallback_id ?? '');
-  return (
-    <div className="row">
-      <b style={{ minWidth: 190 }}>{pick(e, 'name')}</b>
-      {(
-        [
-          ['primary', p, setP],
-          ['fallback', f, setF],
-        ] as const
-      ).map(([k, v, s]) => (
-        <label key={k} className="row small">
-          {t(`routing.${k}`)}
-          <select value={v} onChange={(x) => s(x.target.value)}>
-            <option value="">—</option>
-            {feeds.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
-      <button className="btn" disabled={busy || !p || p === f} onClick={() => act('route.set', { exchange_id: e.id, primary_id: p, fallback_id: f || null })}>
-        {t('ui.save')}
-      </button>
-    </div>
-  );
-}
 function ImportCard({ feeds, instruments }: { feeds: Row[]; instruments: Row[] }) {
   const { t } = useT();
   const { act } = useAct();
@@ -268,8 +207,11 @@ export function ConnectionPage({ id }: { id: string }) {
       {d && (
         <>
           <PageHead title={d.connection.name} sub={t(`provider.${d.connection.provider_key}`)}>
-            <Badge v={d.connection.status} k="conn" />
+            <Badge v={d.connection.state} k="conn" />
             <ConnButtons x={d.connection} />
+            <A className="btn" to={`settings/connections?card=${id}`}>
+              {t('connect.manage')}
+            </A>
           </PageHead>
           <Card title={t('conn.health')}>
             <Facts
@@ -279,6 +221,7 @@ export function ConnectionPage({ id }: { id: string }) {
                 [t('col.last_error'), d.connection.last_error ? t(`conn_error.${d.connection.last_error}`) : '—'],
                 [t('conn.requests'), d.connection.requests],
                 [t('conn.limit'), d.connection.capabilities.rate_limit_per_min ?? '—'],
+                [t('connect.price_at'), <Time key="q" v={d.connection.quote_at} />],
               ]}
             />
             <div className="scroll">
@@ -302,13 +245,6 @@ export function ConnectionPage({ id }: { id: string }) {
                 tone={stopped ? '' : 'stop'}
                 onGo={(reason) => act('kill.set', { connection_id: id, active: !stopped, reason })}
               />
-              <button
-                className="btn stop"
-                disabled={busy || d.connection.status === 'disconnected'}
-                onClick={() => act('connection.set', { id, op: 'disconnect' })}
-              >
-                {t('op.disconnect')}
-              </button>
             </div>
           </Card>
           {d.connection.kind === 'alerts' ? (

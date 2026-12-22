@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { runAction } from '@/lib/actions';
+import { connections, impact, sessionReadiness } from '@/lib/connect';
 import { ApiError, asUser } from '@/lib/db';
 import { DETAILS } from '@/lib/details';
 import { exportCsv } from '@/lib/export';
@@ -41,6 +42,9 @@ export async function GET(req: Request, { params }: P) {
       if (what === 'readiness') return NextResponse.json(await readiness(db, space));
       if (what === 'coverage') return NextResponse.json(await coverage(db, space));
       if (what === 'measures') return NextResponse.json(await measures(db, space));
+      if (what === 'connect' && !key) return NextResponse.json(await connections(db, space));
+      if (what === 'connect' && key === 'impact') return NextResponse.json(await impact(db, space, id));
+      if (what === 'connect' && key === 'ready') return NextResponse.json(await sessionReadiness(db, space, filters.market));
       if (what === 'model') return NextResponse.json(await modelStatus(db, space));
       throw new ApiError(404, 'page.not_found');
     });

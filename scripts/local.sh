@@ -15,10 +15,13 @@ AUTH_MODE=local
 COOKIE_SECURE=false
 SESSION_SECRET=$(secret)
 WEBHOOK_MASTER_SECRET=$(secret)
+CONNECTION_KEY=$(secret)
 ENV
   echo "wrote .env (private, ignored by Git)"
 fi
+grep -q '^CONNECTION_KEY=' .env || echo "CONNECTION_KEY=$(secret)" >> .env
 set -a; . ./.env; set +a
+export PUBLIC_URL="${PUBLIC_URL:-http://localhost:${PORT:-3000}}"
 at="${ADMIN_DATABASE_URL#*@}"; at="${at%/*}"
 export WEB_DATABASE_URL="${WEB_DATABASE_URL:-postgres://tl_web:$TL_LOCAL_DB_PASSWORD@$at/${TL_DB_NAME:-tradinglab}}"
 export WORKER_DATABASE_URL="${WORKER_DATABASE_URL:-postgres://tl_worker:$TL_LOCAL_DB_PASSWORD@$at/${TL_DB_NAME:-tradinglab}}"

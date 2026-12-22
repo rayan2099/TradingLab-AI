@@ -13,7 +13,7 @@ async function chart(q: Q, instrument: string, from: Date, to: Date, known: Date
   // the same source order the session used; only candles that had arrived by `known`
   return q(
     `select distinct on (c.open_ts) extract(epoch from c.open_ts)::bigint t, extract(epoch from c.close_ts)::bigint e, c.o, c.h, c.l, c.c, c.v, n.name source
-     from candles c join connections n on n.id = c.connection_id join instruments i on i.id = c.instrument_id left join routes r on r.exchange_id = i.exchange_id and r.owner_id = c.owner_id and r.space = c.space
+     from candles c join connections n on n.id = c.connection_id join instruments i on i.id = c.instrument_id left join routes r on r.exchange_id = i.exchange_id and r.owner_id = c.owner_id and r.space = c.space and r.mode = 'any'
      where c.instrument_id = $1 and c.tf = '5m' and c.open_ts >= $2 and c.close_ts <= $3 and c.arrived_at <= $4 order by c.open_ts, (c.connection_id = r.primary_id) desc`,
     [instrument, from, to, known],
   );
@@ -51,14 +51,14 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
       [id],
     );
     const strategies = await q(
-      'select distinct c.id, c.name_ar strategy_ar, c.name_en strategy_en, c.version strategy_version, c.stage from strategy_rules r join knowledge_versions v on v.id = r.knowledge_version_id join strategy_current c on c.id = r.strategy_version_id where v.item_id = $1',
+      'select distinct c.id, c.name_ar strategy_ar, c.name_en strategy_en, c.version strategy_version, c.stage, c.scope from strategy_rules r join knowledge_versions v on v.id = r.knowledge_version_id join strategy_current c on c.id = r.strategy_version_id where v.item_id = $1',
       [id],
     );
     return { item, versions, attempts, strategies };
   },
   connection: async (q, space, id) => {
     const connection = need(await q('select * from connections where id = $1 and space = $2', [id, space]));
-    const routes = await q('select exchange_id, primary_id, fallback_id from routes where primary_id = $1 or fallback_id = $1', [id]);
+    const routes = await q('select exchange_id, mode, primary_id, fallback_id from routes where primary_id = $1 or fallback_id = $1', [id]);
     const incidents = (await list(q, space, 'incidents', { filters: { platform: id }, size: 20 })).rows;
     const aliases = await q(
       'select a.provider_symbol, i.symbol, i.exchange_id, i.id from instrument_aliases a join instruments i on i.id = a.instrument_id where a.connection_id = $1 order by 1',

@@ -62,7 +62,7 @@ def build_snapshot(c, o, ex_id: str, start: date, end: date, name: str):
 
 
 def stored_day(c, o, iid, ex, d):
-    route = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s", o["owner_id"], o["space"], ex.id)
+    route = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s and mode in ('any', 'replay') order by mode = 'any' limit 1", o["owner_id"], o["space"], ex.id)
     if not route:
         raise Refused("lab.no_route")
     s = ex.session(d)

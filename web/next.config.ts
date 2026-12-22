@@ -17,6 +17,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   serverExternalPackages: ['pg'],
+  redirects: async () => [{ source: '/settings/connections', destination: '/work/settings/connections', permanent: false }],
   headers: async () => [
     {
       source: '/:path*',

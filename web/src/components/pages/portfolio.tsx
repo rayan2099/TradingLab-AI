@@ -267,6 +267,16 @@ export function SettingsPage() {
           {t('auth.logout')}
         </button>
       </PageHead>
+      <Card
+        title={t('connect.title')}
+        extra={
+          <A className="btn main" to="settings/connections">
+            {t('connect.manage')}
+          </A>
+        }
+      >
+        <p>{t('connect.sub')}</p>
+      </Card>
       <Card title={t('settings.profile')}>
         <div className="row">
           <span>{t('settings.lang')}</span>

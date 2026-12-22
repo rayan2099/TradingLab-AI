@@ -296,8 +296,7 @@ export const UI: Pairs = {
   },
   markets: {
     sub: ['كل منصة تُختبر بمفردها، ولكل سوق مصدر أساسي واحتياطي.', 'Each platform is tested on its own, and each market has a primary and a backup feed.'],
-    add: ['إضافة منصة', 'Add a platform'],
-    add_note: ['لا تُطلب مفاتيح هنا. المفاتيح تُضبط على الخادم فقط.', 'No keys are asked for here. Keys are set only on the server.'],
+    health_note: ['الربط والمفاتيح والأدوار في «الربط السريع».', 'Connections, keys and roles are in Quick Connect.'],
     seed_first: ['جهّز البيانات التجريبية أولًا حتى يجد الموصل أدوات يتابعها.', 'Prepare the demo data first so the connectors have instruments to follow.'],
     demo_title: ['موصلان تجريبيان', 'Two demo connectors'],
     demo: [
@@ -309,19 +308,10 @@ export const UI: Pairs = {
   markets_tab: {
     connections: ['المنصات', 'Platforms'],
     instruments: ['الأدوات', 'Instruments'],
-    routing: ['ترتيب المصادر', 'Feed order'],
     incidents: ['أحداث البيانات', 'Data incidents'],
     calendar: ['التقويم', 'Calendar'],
   },
   instrument: { add: ['إضافة أداة', 'Add an instrument'] },
-  routing: {
-    note: [
-      'نستخدم المصدر الأساسي، وننتقل إلى الاحتياطي للشمعة الناقصة فقط. اختلاف السعر بينهما يُسجل ولا يُخفى.',
-      'The primary feed is used first, and the backup only for missing candles. Price differences between them are recorded, not hidden.',
-    ],
-    primary: ['الأساسي', 'Primary'],
-    fallback: ['الاحتياطي', 'Backup'],
-  },
   calendar: {
     now: ['الوقت الآن', 'Time now'],
     needs_verification: ['بحاجة إلى تحقق', 'Needs checking'],
@@ -343,7 +333,14 @@ export const UI: Pairs = {
     synthetic_alpha: ['Alpha التجريبي', 'Alpha (demo)'],
     synthetic_beta: ['Beta التجريبي', 'Beta (demo)'],
     file_import: ['ملف CSV', 'CSV file'],
-    webhook_alerts: ['تنبيهات موقّعة (مثل TradingView)', 'Signed alerts (such as TradingView)'],
+    webhook_alerts: ['تنبيهات موقّعة (Webhook)', 'Signed alerts (webhook)'],
+    openai: ['OpenAI', 'OpenAI'],
+    sahmk: ['سهمك SAHMK', 'SAHMK'],
+    tasilab: ['Tasilab', 'Tasilab'],
+    tradingview: ['TradingView', 'TradingView'],
+    alpaca_paper: ['Alpaca Paper', 'Alpaca Paper'],
+    internal_paper: ['محاكي TradingLab', 'TradingLab simulator'],
+    custom: ['مزود مخصص', 'Custom provider'],
   },
   cap: {
     historical: ['بيانات تاريخية', 'Historical data'],
@@ -364,10 +361,18 @@ export const UI: Pairs = {
     connected: ['متصل', 'Connected'],
     degraded: ['ضعيف', 'Degraded'],
     error: ['خطأ', 'Error'],
-    suspended: ['موقوف', 'Suspended'],
+    identity: ['تم التحقق من الهوية', 'Identity confirmed'],
+    ready: ['جاهز للوظيفة', 'Ready to use'],
+    limited: ['صلاحيات محدودة', 'Limited access'],
+    reauth: ['يحتاج إعادة تفويض', 'Needs authorising again'],
+    unreachable: ['تعذر الاتصال', 'Could not connect'],
+    needs_setup: ['يحتاج إعداد الموصل', 'Connector needs setup'],
+    simulated: ['تجريبي', 'Demo'],
+    server: ['على الخادم', 'On the server'],
+    builtin: ['داخلي', 'Built in'],
+    suspended: ['معلّق', 'Suspended'],
     disconnected: ['مفصول', 'Disconnected'],
   },
-  conn_error: { outage: ['لا يستجيب المزود', 'The provider is not answering'], no_alert_received: ['لم يصل أي تنبيه بعد', 'No alert has arrived yet'] },
   hook: {
     title: ['استقبال التنبيهات', 'Receiving alerts'],
     note: [
@@ -841,8 +846,8 @@ export const UI: Pairs = {
     reserved: ['محجوز', 'Reserved'],
     real_calls: ['طلبات حقيقية', 'Real requests'],
     model_note: [
-      'يُضبط المفتاح على الخادم. لا يُرسل أي طلب مدفوع قبل اعتماد حد للإنفاق.',
-      'The key is set on the server. No paid request is sent until you approve a spending limit.',
+      'يُضاف المفتاح من «الربط السريع». لا يُرسل أي طلب مدفوع قبل اعتماد حد للإنفاق.',
+      'Add the key in Quick Connect. No paid request is sent until you approve a spending limit.',
     ],
     set_budget: ['اعتماد حد للإنفاق', 'Approve a spending limit'],
     sandbox: ['التجربة المعزولة', 'Isolated sandbox'],

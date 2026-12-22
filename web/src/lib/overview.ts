@@ -15,7 +15,7 @@ const GATES: { stage: string; key: string; sql: string; link: string }[] = [
     stage: 'connect',
     key: 'connector_tested',
     sql: "exists (select 1 from connections where space = $1 and kind = 'market_data' and last_ok_at is not null)",
-    link: 'markets',
+    link: 'settings/connections',
   },
   {
     stage: 'understand',
@@ -152,11 +152,11 @@ export async function shell(q: Q, space: Space, userId: string) {
   );
   const exchanges = await q(
     `select e.*, e.open_time::text open_time, e.close_time::text close_time, s.paused, s.next_run_at, s.id schedule_id, (select json_agg(d) from exchange_days d where d.exchange_id = e.id and d.day between current_date - 1 and current_date + 30) days, r.primary_id, r.fallback_id
-     from exchanges e left join schedules s on s.exchange_id = e.id and s.space = $1 left join routes r on r.exchange_id = e.id and r.space = $1 where e.synthetic = ($1 = 'sandbox') order by e.id`,
+     from exchanges e left join schedules s on s.exchange_id = e.id and s.space = $1 left join routes r on r.exchange_id = e.id and r.space = $1 and r.mode = 'any' where e.synthetic = ($1 = 'sandbox') order by e.id`,
     [space],
   );
   const connections = await q(
-    'select id, name, status, kind, provider_key, last_ok_at, last_error, fault from connections where space = $1 order by created_at',
+    'select id, name, status, state, kind, provider_key, last_ok_at, last_error, fault from connections where space = $1 order by created_at',
     [space],
   );
   const accounts = await q('select id, name, exchange_id, currency, mode from accounts where space = $1 order by exchange_id', [space]);

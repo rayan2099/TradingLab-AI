@@ -7,6 +7,7 @@ import { A, AppCtx, Badge, Empty, Time, useApi, useApp, useT, type Row, type Spa
 import { Logo, writeLang } from './logo';
 import { AgentPage, TaskPage } from './pages/agent';
 import { LibraryPage, ItemPage, SourcePage } from './pages/library';
+import { ConnectionsPage } from './pages/connections';
 import { ConnectionPage, MarketsPage } from './pages/markets';
 import { MeasurePage, OverviewPage } from './pages/overview';
 import { OpportunitiesPage, OpportunityPage, SessionPage } from './pages/opportunities';
@@ -39,6 +40,8 @@ function route(path: string[]) {
       return <TestingPage />;
     case 'settings':
       return <SettingsPage />;
+    case 'settings/*':
+      return b === 'connections' ? <ConnectionsPage /> : <Empty k="page" />;
     case 'agent/*':
       return <TaskPage id={b} />;
     case 'markets/*':

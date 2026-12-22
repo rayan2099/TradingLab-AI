@@ -164,9 +164,9 @@ export function Day({ v }: { v: string | null | undefined }) {
 }
 
 const TONE: Record<string, string> = {
-  good: 'connected accepted done qualified ready in_position passed approved paper stored met independent active filled retested',
-  warn: 'pending needs_work blocked degraded paused abstained abstain investigating not_tested inconclusive testing warning unlabelled wait open queued unmet_data missing ungraded',
-  bad: 'error failed rejected reject suspended critical excluded unmet',
+  good: 'builtin server simulated connected accepted done qualified ready in_position passed approved paper stored met independent active filled retested',
+  warn: 'identity limited needs_setup pending needs_work blocked degraded paused abstained abstain investigating not_tested inconclusive testing warning unlabelled wait open queued unmet_data missing ungraded',
+  bad: 'reauth unreachable error failed rejected reject suspended critical excluded unmet',
   off: 'cancelled expired disconnected closed development_only no_candidate_passed hypothesis unknown',
 };
 const ICON: Record<string, string> = { good: '✓', warn: '!', bad: '✕', off: '–', info: '•' };
@@ -259,13 +259,15 @@ export function State({ of: r, children }: { of: { loading: boolean; error: stri
 /* ------------------------------------------------------------ forms */
 export type FieldDef = {
   k: string;
-  type?: 'text' | 'area' | 'number' | 'date' | 'select' | 'file' | 'datetime';
+  type?: 'text' | 'area' | 'number' | 'date' | 'select' | 'file' | 'datetime' | 'secret';
   options?: [string, ReactNode][];
   req?: boolean;
   full?: boolean;
   def?: string | number;
   dir?: 'ltr' | 'rtl' | 'auto';
   label?: string;
+  /** a name given by a provider, shown as it is */
+  raw?: string;
   hint?: string;
   step?: string;
 };
@@ -302,6 +304,9 @@ export function Form({
           if (raw === '' || raw == null) continue;
           out[f.k] = f.type === 'number' ? Number(raw) : raw;
         }
+        // a key leaves the page the moment it is sent, whatever the answer is
+        if (fields.some((f) => f.type === 'secret'))
+          set((p) => ({ ...p, ...Object.fromEntries(fields.filter((f) => f.type === 'secret').map((f) => [f.k, ''])) }));
         const ok = await onSubmit(out);
         setBusy(false);
         if (ok) set(init());
@@ -310,7 +315,7 @@ export function Form({
       {fields.map((f) => (
         <label key={f.k} className={`field ${f.full || f.type === 'area' ? 'full' : ''}`}>
           <span>
-            {t(f.label ?? `field.${f.k}`)}
+            {f.raw ? <bdi>{f.raw}</bdi> : t(f.label ?? `field.${f.k}`)}
             {f.req === false && <span className="muted small"> · {t('ui.optional')}</span>}
           </span>
           {f.type === 'area' ? (
@@ -339,7 +344,8 @@ export function Form({
           ) : (
             <input
               name={f.k}
-              type={f.type === 'datetime' ? 'text' : (f.type ?? 'text')}
+              type={f.type === 'datetime' ? 'text' : f.type === 'secret' ? 'password' : (f.type ?? 'text')}
+              {...(f.type === 'secret' ? { autoComplete: 'new-password', spellCheck: false } : {})}
               step={f.step ?? 'any'}
               dir={f.dir ?? (f.type && f.type !== 'text' ? 'ltr' : 'auto')}
               required={f.req !== false}

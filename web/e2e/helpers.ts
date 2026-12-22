@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type TestInfo } from '@playwright/test';
 import { translate, type Lang } from '../src/i18n';
 
 export type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- API rows
@@ -50,3 +50,7 @@ export async function noOverflow(page: Page, where: string) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over, `${where} is wider than the screen`).toBeLessThanOrEqual(0);
 }
+/** Saved only when SHOTS is set, to be looked at or used in the documentation. */
+export const shot = async (page: Page, info: TestInfo, name: string) => {
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${info.project.name}-${name}.png`, fullPage: true });
+};

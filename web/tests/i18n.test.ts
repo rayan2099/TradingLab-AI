@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { FIX } from '../src/i18n/connect';
 import { dictionaries, reasonText, translate } from '../src/i18n';
 
 const files = (dir: string): string[] =>
@@ -82,6 +83,18 @@ describe('stored codes', () => {
         true,
         true,
       ]);
+  });
+  it('explains every connection outcome and gives one next step', () => {
+    const codes = [
+      ...all(/(?:ConnectError|VaultError)\("([a-z0-9_.]+)"/g, worker),
+      ...all(/"((?:model|feed|paper|mcp|api)\.[a-z0-9_]+)"/g, read('../worker/tradinglab', /connect\.py$/)),
+    ];
+    expect(codes.length).toBeGreaterThan(40);
+    expect(codes.filter((c) => !known(`conn_error.${c}`))).toEqual([]);
+    expect(Object.entries(FIX).filter(([why, fix]) => !known(`conn_error.${why}`) || !known(`conn_fix.${fix}`))).toEqual([]);
+    expect([...all(/note\(c, conn, "([a-z_]+)"/g, worker), 'denied', 'cancelled'].filter((c) => !known(`conn_result.${c}`))).toEqual([]);
+    expect(all(/&& '([a-z_0-9]+)'/g, read('src/lib', /connect\.ts$/)).filter((c) => !known(`ready_why.${c}`))).toEqual([]);
+    expect(all(/'([a-z_]+)'/g, /readiness in \(([^)]*)\)/.exec(sql)![1]).filter((c) => !known(`conn.${c}`))).toEqual([]);
   });
   it('names every value the database allows', () => {
     const allowed = (table: string, column: string) => {
