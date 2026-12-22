@@ -207,7 +207,9 @@ def discover(c, task, cp: dict) -> dict | None:
             cp["step"] = "create"
         return cp
     if cp["step"] == "create":
-        best = {k: max((x for x in cp["scores"] if x[0] == k), key=lambda x: score(x[2])) for k in ("adapted", "independent")}
+        # A variant that made exactly the reference's trades is the reference under another name, so it is not a candidate.
+        real = [x for x in cp["scores"] if x[2] != cp["base_metrics"]] or cp["scores"]
+        best = {k: max((x for x in real if x[0] == k), key=lambda x: score(x[2])) for k in ("adapted", "independent")}
         a, b = (vs[best[k][1]] for k in ("adapted", "independent"))
         v1 = make_strategy(c, o, "adapted", "نسخة معدّلة: " + _label(a[1])[0], "Adapted: " + _label(a[1])[1], a[2], ex_id, _explain("adapted", a[1]), [base], cp["obs"], stage_name="testing", reason="selected_on_dev")
         v2 = make_strategy(c, o, "independent", "ارتداد بعد هبوط سريع", "Rebound after a fast drop", b[2], ex_id, _explain("independent", b[1]), (), cp["obs"], stage_name="testing", reason="selected_on_dev")

@@ -30,3 +30,4 @@ test-results/
 playwright-report/
 .local/
 .ruff_cache/
+*.egg-info/

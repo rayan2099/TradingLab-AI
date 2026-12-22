@@ -4,7 +4,7 @@ import io
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from . import experiments, model
+from . import experiments, model, sessions
 from .db import alert, exchange, insert, one, own, rows
 from .engine import dsl
 from .engine.bars import Bar, aggregate
