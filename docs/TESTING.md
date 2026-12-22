@@ -3,8 +3,8 @@
 Every pull request runs the same checks on GitHub (`.github/workflows/checks.yml`).
 
 ```bash
-# worker: needs a database made with TL_DB_NAME=tradinglab_test scripts/db-setup.sh
-cd worker && pip install -e '.[dev]' && ruff check . && TEST_ADMIN_URL=postgres://postgres@127.0.0.1:54329/tradinglab_test pytest -q
+# worker: load your .env first (set -a; . ./.env; set +a), then TL_DB_NAME=tradinglab_test scripts/db-setup.sh
+cd worker && pip install -e '.[dev]' && ruff check . && TEST_ADMIN_URL="${ADMIN_DATABASE_URL%/*}/tradinglab_test" pytest -q
 
 # website
 cd web && npm run typecheck && npm run lint && npm test && npm run build

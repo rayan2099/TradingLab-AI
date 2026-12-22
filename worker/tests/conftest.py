@@ -12,7 +12,7 @@ PW = os.environ.get("TL_LOCAL_DB_PASSWORD", "local-only")
 
 
 def url(role):
-    return ADMIN.replace("postgres@", f"{role}:{PW}@").replace("postgres:postgres@", f"{role}:{PW}@")
+    return f"postgres://{role}:{PW}@{ADMIN.rpartition('@')[2]}"
 
 
 @pytest.fixture
