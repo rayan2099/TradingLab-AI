@@ -5,22 +5,23 @@ import { act, day, id, market, one, opt, owned, requestId, sandboxOnly, task, te
 import { CONNECT_ACTIONS } from './connect';
 import { ApiError } from './db';
 import { webhookSecret } from './auth';
-import { clean, split } from './passages';
+import { imageType, readLesson } from './lesson-file';
 import { CRITERIA, LIMITS, ranged, simpleSpec, specDiff, stable, type Spec } from './spec';
 
-async function storeText(c: Ctx, source: string, version: number, body: string) {
+async function storeText(c: Ctx, source: string, version: number, file: string, raw: string) {
+  const { body, passages: p } = readLesson(file, raw);
+  if (!p.length) throw new ApiError(422, 'source.no_text');
   const v = await one<{ id: string }>(c.q, 'insert into source_versions (space, source_id, version, body) values ($1, $2, $3, $4) returning id', [
     c.space,
     source,
     version,
     body,
   ]);
-  const p = split(body);
   await c.q(
-    'insert into passages (space, source_version_id, ordinal, start_off, end_off, body) select $1, $2, o, s, e, b from unnest($3::int[], $4::int[], $5::int[], $6::text[]) z(o, s, e, b)',
-    [c.space, v.id, p.map((_, i) => i + 1), p.map((x) => x[0]), p.map((x) => x[1]), p.map((x) => x[2])],
+    'insert into passages (space, source_version_id, ordinal, start_off, end_off, body, locator) select $1, $2, o, s, e, b, l from unnest($3::int[], $4::int[], $5::int[], $6::text[], $7::text[]) z(o, s, e, b, l)',
+    [c.space, v.id, p.map((_, i) => i + 1), p.map((x) => x.start), p.map((x) => x.end), p.map((x) => x.body), p.map((x) => x.locator)],
   );
-  return v.id;
+  return p.length;
 }
 async function cite(c: Ctx, version: string, sourceId: string, quote: string) {
   const s = await one<{ id: string; at: number }>(
@@ -143,26 +144,81 @@ export const ACTIONS: Record<string, Action> = {
         speaker: z.enum(['original', 'third_party']).default('original'),
         lang: z.enum(['ar', 'en']).default('ar'),
         body: z.string().max(500000).default(''),
+        file: opt(200), // the name decides how the text is read: subtitles keep their times
         missing_note: opt(500),
       })
       .refine((x) => x.body.trim() || x.missing_note, { message: 'body' }),
     async (c, i) => {
       const has = i.body.trim().length > 0;
+      if (has && i.file) {
+        // sending the same files again adds nothing
+        const [old] = await c.q<{ id: string }>(
+          'select s.id from source_versions v join sources s on s.id = v.source_id where v.space = $1 and s.author = $2 and s.archived_at is null and v.checksum = $3 limit 1',
+          [c.space, i.author, createHash('sha256').update(readLesson(i.file, i.body).body).digest('hex')],
+        );
+        if (old) return { id: old.id, repeated: true };
+      }
       const s = await one<{ id: string }>(
         c.q,
         'insert into sources (space, title, author, origin, url, rights, speaker, lang, availability, missing_note) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id',
         [c.space, i.title, i.author, i.origin, i.url || null, i.rights, i.speaker, i.lang, has ? 'stored' : 'missing', i.missing_note || null],
       );
-      if (has) await storeText(c, s.id, 1, clean(i.body));
-      return { id: s.id };
+      let passages = 0;
+      if (has) passages = await storeText(c, s.id, 1, i.file, i.body);
+      return { id: s.id, passages };
     },
   ),
   'source.revise': act(z.object({ id, body: z.string().min(1).max(500000) }), async (c, i) => {
     await owned(c, 'sources', i.id);
     const { n } = await one<{ n: number }>(c.q, 'select coalesce(max(version), 0) + 1 n from source_versions where source_id = $1', [i.id]);
-    await storeText(c, i.id, n, clean(i.body));
+    await storeText(c, i.id, n, '', i.body);
     await c.q("update sources set availability = 'stored', missing_note = null where id = $1", [i.id]);
     return { version: n };
+  }),
+  'media.add': act(
+    z
+      .object({
+        source_id: id,
+        kind: z.enum(['image', 'video', 'audio']),
+        caption: text(1000),
+        url: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).default(''),
+        at: z.union([z.literal(''), z.string().regex(/^(\d{1,2}:)?\d{1,3}:\d{2}$/)]).default(''),
+        passage: z.number().int().min(1).optional(),
+        data: z.string().max(2_800_000).default(''), // base64
+      })
+      .refine((x) => (x.data ? x.kind === 'image' : x.url), { message: 'url' }),
+    async (c, i) => {
+      await owned(c, 'sources', i.source_id);
+      if (i.passage)
+        await one(
+          c.q,
+          'select 1 from passages p join source_versions v on v.id = p.source_version_id where v.source_id = $1 and p.ordinal = $2 order by v.version desc limit 1',
+          [i.source_id, i.passage],
+        );
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : null;
+      const mime = bytes && imageType(bytes);
+      if (bytes && (!mime || bytes.length > 2_000_000)) throw new ApiError(422, 'media.not_image');
+      const sum = bytes && createHash('sha256').update(bytes).digest('hex');
+      if (sum) {
+        const [old] = await c.q<{ id: string }>('select id from source_media where source_id = $1 and space = $2 and checksum = $3', [
+          i.source_id,
+          c.space,
+          sum,
+        ]);
+        if (old) return { id: old.id, repeated: true };
+      }
+      const at = i.at ? i.at.split(':').reduce((a, x) => a * 60 + Number(x), 0) : null;
+      return one(
+        c.q,
+        'insert into source_media (space, source_id, kind, caption, url, at_seconds, passage_ordinal, mime, data, checksum) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id',
+        [c.space, i.source_id, i.kind, i.caption, i.url || null, at, i.passage ?? null, mime, bytes, sum],
+      );
+    },
+  ),
+  'media.remove': act(z.object({ id }), async (c, i) => {
+    await owned(c, 'source_media', i.id);
+    await c.q('delete from source_media where id = $1', [i.id]);
+    return {};
   }),
   'source.archive': act(z.object({ id, archived: z.boolean() }), async (c, i) => {
     await owned(c, 'sources', i.id);

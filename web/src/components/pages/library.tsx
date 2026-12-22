@@ -17,11 +17,13 @@ import {
   rid,
   useAct,
   useApi,
+  useApp,
   useT,
   type FieldDef,
   type Row,
 } from '../core';
 import { List, Plain, Tabs } from '../table';
+import { IMAGE_FILES, RECORDINGS, TEXT_FILES, clock, decode, ext, readLesson, stem } from '@/lib/lesson-file';
 
 const KINDS = ['lesson', 'concept', 'rule', 'exception', 'hypothesis'];
 const RIGHTS = ['owned', 'licensed', 'permitted', 'public_domain', 'unknown'];
@@ -38,6 +40,9 @@ export function LibraryPage() {
         <>
           <Fold k="source.add" open={sp.get('add') === '1'}>
             <AddSource />
+          </Fold>
+          <Fold k="lesson_import.title" lazy>
+            <ImportFiles />
           </Fold>
           <List
             name="sources"
@@ -93,6 +98,22 @@ export function LibraryPage() {
   );
 }
 
+const about = (t: (k: string) => string): FieldDef[] => [
+  { k: 'author', hint: 'source.author_hint' },
+  { k: 'origin', hint: 'source.origin_hint' },
+  { k: 'rights', type: 'select', options: RIGHTS.map((r) => [r, t(`rights.${r}`)]) },
+  { k: 'speaker', type: 'select', options: ['original', 'third_party'].map((r) => [r, t(`speaker.${r}`)]) },
+  {
+    k: 'lang',
+    type: 'select',
+    label: 'field.text_lang',
+    options: [
+      ['ar', t('langs.ar')],
+      ['en', t('langs.en')],
+    ],
+  },
+];
+
 function AddSource() {
   const { t } = useT();
   const { act } = useAct();
@@ -103,27 +124,260 @@ function AddSource() {
         submit="source.add"
         fields={[
           { k: 'title' },
-          { k: 'author', hint: 'source.author_hint' },
-          { k: 'origin', hint: 'source.origin_hint' },
+          ...about(t),
           { k: 'url', req: false, dir: 'ltr' },
-          { k: 'rights', type: 'select', options: RIGHTS.map((r) => [r, t(`rights.${r}`)]) },
-          { k: 'speaker', type: 'select', options: ['original', 'third_party'].map((r) => [r, t(`speaker.${r}`)]) },
-          {
-            k: 'lang',
-            type: 'select',
-            label: 'field.text_lang',
-            options: [
-              ['ar', t('langs.ar')],
-              ['en', t('langs.en')],
-            ],
-          },
-          { k: 'file', type: 'file', req: false },
           { k: 'body', type: 'area', req: false },
           { k: 'missing_note', req: false, full: true, hint: 'source.missing_hint' },
         ]}
-        onSubmit={({ file, body, ...v }) => act('source.add', { ...v, body: body || file || '' })}
+        onSubmit={(v) => act('source.add', v)}
       />
     </>
+  );
+}
+
+const base64 = (b: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+type Line = { name: string; state: string; id?: string; passages?: number; encoding?: string };
+
+/** Many files at once. Each file is stored or refused on its own, so one bad file never costs the rest. */
+function ImportFiles() {
+  const { t } = useT();
+  const { act } = useAct();
+  const [files, setFiles] = useState<File[]>([]);
+  const [lines, setLines] = useState<Line[]>([]);
+  const run = async (v: Row) => {
+    const out: Line[] = [];
+    const add = (x: Line) => {
+      out.push(x);
+      setLines([...out]);
+    };
+    const made = new Map<string, string>();
+    const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const texts = sorted.filter((f) => TEXT_FILES.includes(ext(f.name)));
+    for (const f of texts) {
+      const got = f.size > 2_000_000 ? null : decode(new Uint8Array(await f.arrayBuffer()));
+      if (!got || got.text.length > 500_000) {
+        add({ name: f.name, state: f.size > 2_000_000 || got ? 'too_large' : 'not_text' });
+        continue;
+      }
+      if (!readLesson(f.name, got.text).passages.length) {
+        add({ name: f.name, state: 'empty' });
+        continue;
+      }
+      const r = await act('source.add', { ...v, title: stem(f.name), file: f.name, body: got.text }, null);
+      if (r?.id) made.set(stem(f.name), r.id);
+      add({
+        name: f.name,
+        state: !r ? 'failed' : r.repeated ? 'repeated' : 'stored',
+        id: r?.id,
+        passages: r?.passages,
+        encoding: got.encoding === 'windows-1256' ? got.encoding : undefined,
+      });
+    }
+    for (const f of sorted.filter((x) => !texts.includes(x))) {
+      // "lesson 3.png" and "lesson 3-2.png" belong to "lesson 3.txt"
+      const home = [...made.keys()]
+        .filter((k) => stem(f.name) === k || new RegExp(`^${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[-_ ]\\d+$`).test(stem(f.name)))
+        .sort((a, b) => b.length - a.length)[0];
+      if (RECORDINGS.includes(ext(f.name))) add({ name: f.name, state: 'recording' });
+      else if (!IMAGE_FILES.includes(ext(f.name))) add({ name: f.name, state: 'unsupported' });
+      else if (!home) add({ name: f.name, state: 'no_lesson' });
+      else if (f.size > 2_000_000) add({ name: f.name, state: 'too_large' });
+      else {
+        const r = await act(
+          'media.add',
+          { source_id: made.get(home), kind: 'image', caption: stem(f.name), data: base64(new Uint8Array(await f.arrayBuffer())) },
+          null,
+        );
+        add({ name: f.name, state: !r ? 'failed' : r.repeated ? 'repeated' : 'attached', id: made.get(home) });
+      }
+    }
+    return out.every((x) => ['stored', 'attached', 'repeated'].includes(x.state));
+  };
+  return (
+    <>
+      <p className="muted">{t('lesson_import.note')}</p>
+      <Form submit="lesson_import.go" fields={about(t)} onSubmit={run} disabled={!files.length} why="lesson_import.choose">
+        <label className="field full">
+          <span>{t('lesson_import.files')}</span>
+          <input
+            name="files"
+            type="file"
+            multiple
+            accept={[...TEXT_FILES, ...IMAGE_FILES].map((x) => `.${x}`).join(',')}
+            onChange={(e) => {
+              setFiles([...(e.target.files ?? [])]);
+              setLines([]);
+            }}
+          />
+          <span className="muted small">{t('lesson_import.types')}</span>
+        </label>
+      </Form>
+      {lines.length > 0 && (
+        <div role="status">
+          <Plain
+            rows={lines.map((x) => ({ ...x, key: x.name }))}
+            cols={[
+              { k: 'file', cell: (x) => (x.id ? <A to={`library/source/${x.id}`}>{x.name}</A> : <bdi>{x.name}</bdi>) },
+              {
+                k: 'result',
+                cell: (x) => (
+                  <>
+                    {t(`import_state.${x.state}`)}
+                    {x.passages ? ` · ${t('lesson_import.passages', { n: x.passages })}` : ''}
+                    {x.encoding ? ` · ${t('lesson_import.old_encoding')}` : ''}
+                  </>
+                ),
+              },
+            ]}
+            empty="files"
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Pictures and recordings of a lesson, each tied to a passage or a time. */
+function Media({ id, rows, count }: { id: string; rows: Row[]; count: number }) {
+  const { t } = useT();
+  const { act, busy } = useAct();
+  const { space } = useApp();
+  const [image, setImage] = useState('');
+  return (
+    <Card title={t('media.title')}>
+      <p className="muted">{t('media.note')}</p>
+      {rows.length ? (
+        <ul className="stack">
+          {rows.map((m) => (
+            <li key={m.id} className="stack">
+              {/* eslint-disable-next-line @next/next/no-img-element -- private bytes behind sign-in, not an optimisable asset */}
+              {m.stored && <img src={`/api/v1/${space}/media/${m.id}`} alt={m.caption} style={{ maxWidth: '100%', maxHeight: 420, objectFit: 'contain' }} />}
+              <div className="row">
+                <bdi>{m.caption}</bdi>
+                <span className="small muted">
+                  {t(`media_kind.${m.kind}`)}
+                  {m.at_seconds != null && (
+                    <>
+                      {' '}
+                      · <bdi>{clock(m.at_seconds)}</bdi>
+                    </>
+                  )}
+                  {m.passage_ordinal && ` · ${t('media.passage', { n: m.passage_ordinal })}`}
+                </span>
+                {m.url && (
+                  <a href={m.url} target="_blank" rel="noreferrer noopener">
+                    {t('ui.open')}
+                  </a>
+                )}
+                <button className="btn" disabled={busy} onClick={() => act('media.remove', { id: m.id })}>
+                  {t('media.remove')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty k="media" />
+      )}
+      <details>
+        <summary>{t('media.add')}</summary>
+        <Form
+          key={rows.length}
+          submit="media.add"
+          fields={[
+            { k: 'kind', type: 'select', options: ['image', 'video', 'audio'].map((k) => [k, t(`media_kind.${k}`)]) },
+            { k: 'caption', hint: 'media.caption_hint' },
+            { k: 'url', req: false, dir: 'ltr' },
+            { k: 'at', req: false, dir: 'ltr', label: 'media.at', hint: 'media.at_hint' },
+            ...(count
+              ? [
+                  {
+                    k: 'passage',
+                    type: 'select',
+                    req: false,
+                    label: 'media.at_passage',
+                    options: Array.from({ length: count }, (_, i) => [String(i + 1), i + 1]),
+                  } as FieldDef,
+                ]
+              : []),
+          ]}
+          onSubmit={({ passage, ...v }) =>
+            act('media.add', { source_id: id, ...v, data: v.kind === 'image' ? image : '', passage: passage ? Number(passage) : undefined })
+          }
+        >
+          <label className="field full">
+            <span>{t('media.image')}</span>
+            <input
+              name="image"
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp"
+              onChange={async (e) => setImage(e.target.files?.[0] ? base64(new Uint8Array(await e.target.files[0].arrayBuffer())) : '')}
+            />
+          </label>
+        </Form>
+      </details>
+    </Card>
+  );
+}
+
+/** Lesson, rule, testable version, decision. It shows where the chain stops; a full chain is traceability, not mastery. */
+function Chain({ rows }: { rows: Row[] }) {
+  const { t, pick } = useT();
+  const step = (r: Row) =>
+    r.review !== 'accepted'
+      ? 'needs_review'
+      : !r.strategies.length
+        ? 'needs_strategy'
+        : !r.strategies.some((s: Row) => s.decisions > 0)
+          ? 'needs_decision'
+          : 'traced';
+  return (
+    <Card title={t('chain.title')}>
+      <p className="muted">{t('chain.note')}</p>
+      <Plain
+        rows={rows.map((r) => ({ ...r, key: `${r.id}-${r.version}` }))}
+        cols={[
+          {
+            k: 'rule',
+            cell: (r) => (
+              <>
+                <A to={`library/${r.id}`}>{pick(r, 'title')}</A> <span className="small muted">v{r.version}</span>
+              </>
+            ),
+          },
+          { k: 'review', as: 'badge:review' },
+          {
+            k: 'strategies',
+            cell: (r) =>
+              r.strategies.length ? (
+                r.strategies.map((s: Row) => (
+                  <div key={s.id}>
+                    <A to={`strategies/${s.id}`}>{pick(s, 'name')}</A> <span className="small muted">v{s.version}</span> ·{' '}
+                    {t('chain.decisions', { n: s.decisions })}
+                    {s.last && (s.last.case_id || s.last.opportunity_id) && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <A to={s.last.case_id ? `testing/case/${s.last.case_id}` : `opportunities/${s.last.opportunity_id}`}>
+                          {t(`verdict.${s.last.verdict}`)}
+                        </A>
+                      </>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <span className="muted">—</span>
+              ),
+          },
+          { k: 'chain', cell: (r) => t(`chain_state.${step(r)}`) },
+        ]}
+        empty="chain"
+      />
+    </Card>
   );
 }
 function AddItem({ kind }: { kind: string }) {
@@ -340,7 +594,15 @@ export function SourcePage({ id }: { id: string }) {
                 <div className="stack" lang={s.lang} dir="auto">
                   {d.passages.map((p: Row) => (
                     <div key={p.id} id={`p${p.ordinal}`} className="row" style={{ flexWrap: 'nowrap', alignItems: 'start' }}>
-                      <span className="small muted">{p.ordinal}</span>
+                      <span className="small muted">
+                        {p.ordinal}
+                        {p.locator && (
+                          <>
+                            <br />
+                            <bdi className="num">{p.locator.split('–')[0]}</bdi>
+                          </>
+                        )}
+                      </span>
                       <p className="pre" dir="auto">
                         {p.body}
                       </p>
@@ -366,6 +628,8 @@ export function SourcePage({ id }: { id: string }) {
           ) : (
             <Empty k="text" />
           )}
+          <Media id={id} rows={d.media} count={d.passages.length} />
+          <Chain rows={d.chain} />
           <Card title={t('source.used')}>
             <Plain
               rows={d.used}
@@ -441,6 +705,12 @@ export function ItemPage({ id }: { id: string }) {
                     </p>
                     <footer className="small muted">
                       <A to={`library/source/${q.source_id}`}>{q.title}</A> · <bdi>{q.author}</bdi> · v{q.version} · {t(`speaker.${q.speaker}`)}
+                      {q.locator && (
+                        <>
+                          {' '}
+                          · <bdi className="num">{q.locator}</bdi>
+                        </>
+                      )}
                     </footer>
                   </blockquote>
                 ))

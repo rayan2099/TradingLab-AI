@@ -15,8 +15,13 @@
 | Sandbox and real work are separate in every table | Synthetic results can never count as real | Each question names its space |
 | No order interface for a real broker exists | The safest permission is one that is not there | Live trading would be a separate project |
 | Arabic first, both languages from one pair of texts | A missing translation fails a test instead of reaching a person | Text changes need both languages |
+| A delayed bar is judged when it is received, and never filled at an earlier price | The two times are kept apart, so a decision shows both | A delayed feed gives later entries |
+| Risk is worked out again at the opening price, and can only shrink | A gap can multiply the loss per unit | Some orders become smaller or are cancelled, with the reason |
+| An assignment starts only when every part of it is understood | Half of a misread instruction is worse than none | Some sentences need rewording |
+| Recordings are linked, not uploaded, and pictures are kept in the database up to 2 MB | One backup and one access rule cover everything | Large pictures must be reduced first |
 
 ## Not received
 
 - The two visual references named in the brief did not reach the development environment. The written description was followed.
 - The addendum v2.3 mentions brief v2.2, which was not received. The work follows v2.1 plus the addendum.
+- The Lesson Import V2.4 document was not received. The work follows the review's one-line description of it: bulk import, media and visual references.

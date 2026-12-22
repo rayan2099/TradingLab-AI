@@ -32,6 +32,21 @@ export async function GET(req: Request, { params }: P) {
           },
         });
       }
+      if (what === 'media') {
+        const [m] = await db<{ mime: string; data: Buffer }>('select mime, data from source_media where id = $1 and space = $2 and data is not null', [
+          key,
+          space,
+        ]);
+        if (!m) throw new ApiError(404, 'page.not_found');
+        return new Response(new Uint8Array(m.data), {
+          headers: {
+            'Content-Type': m.mime,
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'",
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
       if (what === 'item') {
         if (!Object.hasOwn(DETAILS, key)) throw new ApiError(404, 'page.not_found');
         return NextResponse.json(await DETAILS[key](db, space, id));

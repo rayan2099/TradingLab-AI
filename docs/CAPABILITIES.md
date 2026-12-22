@@ -22,6 +22,15 @@ Status words used in every document: **مقترح** proposed · **منفّذ** i
 | Real broker, read only | Interface only | مقترح | متعذر | A separate decision |
 | Real broker, orders | Deliberately absent. The server and the database both refuse. | Refusal is مختبر محليًا | متعذر | Outside this scope |
 
+## Lessons and assignments
+
+| Ability | Status | Limit |
+| --- | --- | --- |
+| Import many TXT, MD, SRT and VTT files at once | مختبر محليًا | PDF, Word and web pages must be saved as text first |
+| Pictures and recordings beside a passage, with a time | مختبر محليًا | For people only. The agent does not see pictures or hear recordings, and nothing is transcribed. |
+| Rules from the whole of a long lesson | مختبر محليًا with a simulated extractor | A real model needs your key and a budget |
+| Written assignments in Arabic and English | مختبر محليًا | Six kinds of job in listed wordings. Other wordings need a model with a budget, and your confirmation. |
+
 ## Markets
 
 | Market | Status | Note |

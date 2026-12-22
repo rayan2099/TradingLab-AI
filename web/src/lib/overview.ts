@@ -72,7 +72,7 @@ export async function coverage(q: Q, space: Space) {
      (select count(distinct v.source_id) from passages p join source_versions v on v.id = p.source_version_id join sources s on s.id = v.source_id where p.space = $1 and s.archived_at is null) indexed,
      (select count(distinct v.source_id) from passages p join source_versions v on v.id = p.source_version_id join sources s on s.id = v.source_id where p.space = $1 and s.archived_at is null and s.rights <> 'unknown') retrievable,
      (select count(distinct v.source_id) from model_passages m join passages p on p.id = m.passage_id join source_versions v on v.id = p.source_version_id where m.space = $1 and m.included) used,
-     (select count(*) from passages where space = $1) passages, (select count(distinct passage_id) from model_passages where space = $1 and included) passages_sent, (select count(*) from model_passages where space = $1 and not included) passages_left_out,
+     (select count(*) from passages where space = $1) passages, (select count(distinct passage_id) from model_passages where space = $1 and included) passages_sent, (select count(*) from passages p where p.space = $1 and p.source_version_id in (select p2.source_version_id from model_passages m join passages p2 on p2.id = m.passage_id where m.space = $1 and m.included) and not exists (select 1 from model_passages m where m.passage_id = p.id and m.included)) passages_left_out,
      (select count(distinct passage_id) from model_passages m join model_calls c on c.id = m.model_call_id where m.space = $1 and included and not c.simulated) passages_real_model`,
     [space],
   );

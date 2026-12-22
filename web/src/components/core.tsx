@@ -62,7 +62,7 @@ export function useAct() {
   const { t, lang } = useT();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const act = async (name: string, body: Row = {}, done?: string): Promise<Row | null> => {
+  const act = async (name: string, body: Row = {}, done?: string | null): Promise<Row | null> => {
     if (lock.current) return null;
     lock.current = true;
     setBusy(true);
@@ -76,7 +76,7 @@ export function useAct() {
         toast(translate(lang, `error.${j.error}`, {}, t('error.server.error')) + (f ? ` (${f})` : ''), true);
         return null;
       }
-      toast(t(done ?? (j.task_id ? 'ui.queued' : 'ui.saved')));
+      if (done !== null) toast(t(done ?? (j.task_id ? 'ui.queued' : 'ui.saved')));
       window.dispatchEvent(new Event(CHANGED));
       return j;
     } catch {
@@ -366,12 +366,13 @@ export function Form({
     </form>
   );
 }
-export function Fold({ k, children, open }: { k: string; children: ReactNode; open?: boolean }) {
+export function Fold({ k, children, open, lazy }: { k: string; children: ReactNode; open?: boolean; lazy?: boolean }) {
   const { t } = useT();
+  const [seen, setSeen] = useState(!lazy); // lazy: the content exists only once opened, so two forms never share field names unseen
   return (
-    <details className="card" open={open}>
+    <details className="card" open={open} onToggle={(e) => e.currentTarget.open && setSeen(true)}>
       <summary>{t(k)}</summary>
-      {children}
+      {seen && children}
     </details>
   );
 }

@@ -476,7 +476,10 @@ export function OpportunityPage({ id }: { id: string }) {
             >
               <Facts
                 items={[
-                  [t('opp.decided_at'), <Time key="c" v={dec.cutoff} tz={o.tz} zone />],
+                  [t('opp.decided_at'), <Time key="c" v={dec.decided_at ?? dec.cutoff} tz={o.tz} zone />],
+                  ...(dec.decided_at && dec.decided_at !== dec.cutoff
+                    ? [[t('opp.data_until'), <Time key="d" v={dec.cutoff} tz={o.tz} zone />] as [string, React.ReactNode]]
+                    : []),
                   [t('col.verdict'), <Badge key="v" v={dec.verdict} k="verdict" />],
                   [
                     t('opp.fingerprint'),

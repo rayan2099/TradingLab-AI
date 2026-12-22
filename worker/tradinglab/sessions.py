@@ -475,7 +475,7 @@ class Session:
         if not order or b.t < order["requested_at"].timestamp():
             return
         opp = one(self.c, "select * from opportunities where id = %s", order["opportunity_id"])
-        costs, stop, asked, qty = Costs(**order["costs"]), float(order["stop"]), float(order["qty"]), 0.0
+        costs, stop, asked, qty, info = Costs(**order["costs"]), float(order["stop"]), float(order["qty"]), 0.0, {}
         if b.missing:
             why = "data.bars"
         elif not (why := self.stopped()):
@@ -483,12 +483,12 @@ class Session:
                 why = "risk.gap_through_stop"
             else:
                 # the open can be far from the close the order was sized on: every limit applies again, and can only shrink it
-                allowed, why, _ = size_order(self.policy(), self.book({"id": order["account_id"]}, order["id"]), iid, b.o, stop, float(self.instruments[iid]["lot"]), costs)
+                allowed, why, info = size_order(self.policy(), self.book({"id": order["account_id"]}, order["id"]), iid, b.o, stop, float(self.instruments[iid]["lot"]), costs)
                 qty = min(asked, allowed)
         at = utc(b.t)
         if not qty:
             self.c.execute("update orders set status = 'cancelled', filled_at = %s, reason = %s where id = %s", (at, why, order["id"]))
-            self.move(opp, "expired", why, t, "none")
+            self.move(opp, "expired", why, t, "none", info)
             return
         entry = costs.buy(b.o)
         fee, target = costs.fee(qty * entry), entry + float(order["target"]) * (entry - stop)

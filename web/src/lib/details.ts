@@ -36,13 +36,30 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
       `select distinct i.id, i.kind, i.title_ar, i.title_en from citations c join knowledge_versions v on v.id = c.knowledge_version_id join knowledge_items i on i.id = v.item_id join source_versions s on s.id = c.source_version_id where s.source_id = $1`,
       [id],
     );
-    return { source, versions, passages: parts, used };
+    const media = await q(
+      'select id, kind, caption, url, at_seconds, passage_ordinal, mime is not null stored, created_at from source_media where source_id = $1 order by passage_ordinal nulls last, at_seconds nulls last, created_at',
+      [id],
+    );
+    // every rule taken from this source, the testable version built on it, and what that version decided while citing these words
+    const chain = await q(
+      `select i.id, i.title_ar, i.title_en, v.version, coalesce((select verdict from reviews r where r.knowledge_version_id = v.id order by created_at desc, id limit 1), 'pending') review,
+         coalesce((select json_agg(json_build_object('id', c.id, 'name_ar', c.name_ar, 'name_en', c.name_en, 'version', c.version, 'stage', c.stage,
+           'decisions', (select count(*) from decisions d where d.strategy_version_id = c.id and exists (select 1 from passages p join source_versions sv on sv.id = p.source_version_id where sv.source_id = $1 and d.passages ? p.id::text)),
+           'last', (select json_build_object('verdict', d.verdict, 'case_id', d.case_id, 'opportunity_id', d.opportunity_id, 'at', d.created_at) from decisions d where d.strategy_version_id = c.id order by d.created_at desc limit 1)) order by c.created_at)
+           from strategy_rules sr join strategy_current c on c.id = sr.strategy_version_id where sr.knowledge_version_id = v.id), '[]') strategies
+       from knowledge_items i join knowledge_versions v on v.item_id = i.id
+       where i.kind in ('rule', 'exception') and i.archived_at is null and exists (select 1 from citations x join source_versions sv on sv.id = x.source_version_id where x.knowledge_version_id = v.id and sv.source_id = $1)
+         and (v.version = (select max(version) from knowledge_versions z where z.item_id = i.id) or exists (select 1 from strategy_rules sr where sr.knowledge_version_id = v.id))
+       order by i.created_at, v.version`,
+      [id],
+    );
+    return { source, versions, passages: parts, used, media, chain };
   },
   item: async (q, space, id) => {
     const item = need(await q('select * from knowledge_current where id = $1 and space = $2', [id, space]));
     const versions = await q(
       `select v.*, coalesce((select json_agg(r order by r.created_at desc) from reviews r where r.knowledge_version_id = v.id), '[]') reviews,
-       coalesce((select json_agg(json_build_object('quote', c.quote, 'start', c.start_off, 'end', c.end_off, 'source_id', s.id, 'title', s.title, 'author', s.author, 'speaker', s.speaker, 'version', sv.version)) from citations c join source_versions sv on sv.id = c.source_version_id join sources s on s.id = sv.source_id where c.knowledge_version_id = v.id), '[]') citations
+       coalesce((select json_agg(json_build_object('quote', c.quote, 'start', c.start_off, 'end', c.end_off, 'source_id', s.id, 'title', s.title, 'author', s.author, 'speaker', s.speaker, 'version', sv.version, 'locator', (select p.locator from passages p where p.source_version_id = c.source_version_id and p.start_off <= c.start_off and p.end_off > c.start_off limit 1)) order by c.start_off) from citations c join source_versions sv on sv.id = c.source_version_id join sources s on s.id = sv.source_id where c.knowledge_version_id = v.id), '[]') citations
        from knowledge_versions v where item_id = $1 order by version desc`,
       [id],
     );

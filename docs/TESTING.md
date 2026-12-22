@@ -19,9 +19,9 @@ cd web && npx playwright install chromium && npx playwright test
 
 | Check | Result |
 | --- | --- |
-| Worker tests | 111 of 111 passed |
-| Website unit tests, type check, lint, format, build | 17 of 17 passed, no errors |
-| Browser tests, desktop and mobile, on a clean clone started with `scripts/local.sh` | 44 of 44 passed |
+| Worker tests | 174 of 174 passed: the original 111, plus 63 for the review of PR #1 |
+| Website unit tests, type check, lint, format, build | 23 of 23 passed, no errors |
+| Browser tests, desktop and mobile, started with `scripts/local.sh` | 58 of 58 passed: the original 44, plus 14 |
 | Connection kept after stopping and starting the website and the worker | Checked by hand: the state stayed "ready" and a new session read its prices from it |
 
 These prove how the software behaves with simulators and local data. They do not prove that a real provider answers the same way, or that any strategy makes money.
@@ -47,3 +47,16 @@ These prove how the software behaves with simulators and local data. They do not
 | History cannot be rewritten | `test_history_cannot_be_rewritten` |
 | Totals across currencies need a rate, its date and its source | `platform.spec.ts` "totals across currencies" |
 | Quick Connect: key path, sign-in cancelled then allowed, unsuitable provider, wrong key, used-up quota, outage, failed replacement, disconnect, no secret in replies or browser storage, private addresses and other domains refused | `web/e2e/connect.spec.ts`, `worker/tests/test_connect.py` |
+| Lesson import: many files with a result each, repeats add nothing, subtitles keep their times, old encodings, pictures and recordings | `lessons.spec.ts` "many files" and "pictures", `web/tests/lesson-file.test.ts` |
+| Written assignments: every suggested wording runs, an unclear one starts nothing and can be reworded | `lessons.spec.ts` "written assignments", `test_corrections.py` |
+
+## Independent review of PR #1
+
+| Finding | Before (commit 20f5a95) | After | Tests in `worker/tests/test_review.py` |
+| --- | --- | --- | --- |
+| 1. Delayed sessions skipped the bar just made available | 0 of 20 bars had their data | 20 of 20 | `test_1_*` |
+| 2. A later event in one symbol changed an earlier fill in another | B was filled only when A's later high changed | Same fills either way | `test_2_*` |
+| 3. A gap at the fill passed the risk budget | 40 units, 440 at risk of 100 allowed | 9 units, 99 at risk; none when nothing fits | `test_3_*` |
+| 4. A long lesson yielded no text | 6,001 characters, 0 sent | All sent, in parts; partial, failed and complete are told apart | `test_4_*` |
+
+`TradingLab_QA_001_AR.txt` is a fictional lesson written to test this software. It runs only in tests and in the sandbox, is attributed to no teacher and counts toward no performance. `test_the_fictional_lesson_reaches_a_decision_that_points_back_to_its_words` and `lessons.spec.ts` "the fictional lesson" follow it from its file to a decision: volume of 150 qualifies, 149 is rejected, and missing volume abstains. The sandbox extractor finds the words "قاعدة" and "استثناء" by pattern, and a person writes the testable conditions. This shows that the path can be traced. It does not show that the agent understands or has learned.

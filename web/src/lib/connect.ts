@@ -477,7 +477,7 @@ export async function sessionReadiness(q: Q, space: Space, market?: string) {
     );
     const src = usable[0] ?? feeds[0] ?? null;
     const last = src && [src.quote_at, src.last_candle].filter(Boolean).sort((a, b) => +b! - +a!)[0];
-    const delay = src ? (src.delay_seconds ?? (src.capabilities.delayed ? 900 : null)) : null;
+    const delay = src ? (src.capabilities.delayed ? Math.max(900, src.delay_seconds ?? 0) : src.delay_seconds) : null; // the session judges a delayed bar when it is released, never sooner
     const act = strategies.find((s) => s.active);
     const monitor = [
       !w?.alive && 'worker_down',

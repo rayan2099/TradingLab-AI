@@ -204,15 +204,17 @@ export function AgentPage() {
   );
 }
 /** Wordings the agent reads without a language model. The browser tests send every one of them. */
-export const EXAMPLES = ['discover', 'replay', 'extract', 'connections', 'snapshot', 'compare'];
+const EXAMPLES = ['discover', 'replay', 'extract', 'connections', 'snapshot', 'compare'];
 function Examples() {
   const { t } = useT();
+  const { space } = useApp();
+  const [a, b] = (space === 'sandbox' ? ['SYNR', 'SYNN'] : ['XSAU', 'XNYS']).map((m) => t(`market.${m}`));
   return (
     <details>
       <summary>{t('assignment.examples')}</summary>
       <ul>
         {EXAMPLES.map((k) => (
-          <li key={k}>{t(`assignment_example.${k}`)}</li>
+          <li key={k}>{t(`assignment_example.${k}`, { a, b })}</li>
         ))}
       </ul>
     </details>
@@ -275,8 +277,7 @@ function Assignment({ d }: { d: Row }) {
         <>
           <Examples />
           <Form
-            fields={[{ k: 'text', type: 'area', label: 'assignment.reword' }]}
-            initial={{ text: task.input.text }}
+            fields={[{ k: 'text', type: 'area', label: 'assignment.reword', def: task.input.text ?? '' }]}
             submit="agent.send"
             onSubmit={(v) => act('assignment.add', { ...v, replaces: task.id, requestId: rid() })}
           />
