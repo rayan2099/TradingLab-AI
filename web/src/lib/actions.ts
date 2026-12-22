@@ -121,6 +121,21 @@ async function newVersion(
 
 export const ACTIONS: Record<string, Action> = {
   ...CONNECT_ACTIONS,
+  'agent.permission': act(z.object({ id, active: z.boolean(), previous: id.nullable() }), async (c, i) => {
+    await c.q('select pg_advisory_xact_lock(hashtextextended($1::text,0))', [i.id]);
+    const check = await one<{ eligible: boolean; latest: string | null }>(
+      c.q,
+      `select (a.expires_at>clock_timestamp() and a.passed @> array['learn','observe','reason','discover','verify']
+        and not exists(select 1 from agent_assessments b where b.owner_id=a.owner_id and b.space=a.space
+          and b.account_id=a.account_id and b.agent_key=a.agent_key and b.version_key=a.version_key
+          and (b.created_at,b.id)>(a.created_at,a.id))) as eligible,
+        (select id from agent_permissions p where p.assessment_id=a.id order by p.seq desc limit 1) as latest
+       from agent_assessments a where a.id=$1 and a.space=$2`,
+      [i.id, c.space],
+    );
+    if (check.latest !== i.previous || (i.active && !check.eligible)) throw new ApiError(409, 'task.wrong_state');
+    return one<{ id: string }>(c.q, 'insert into agent_permissions(space,assessment_id,approved) values ($1,$2,$3) returning id', [c.space, i.id, i.active]);
+  }),
   /* ---------------------------------------------------------------- sandbox */
   'sandbox.start': act(z.object({ requestId }), async (c, i) => {
     sandboxOnly(c);
@@ -382,6 +397,10 @@ export const ACTIONS: Record<string, Action> = {
         i.id,
         c.space,
       ]);
+      if (i.op === 'resume') {
+        const [external] = await c.q('select 1 from agent_run_attribution where run_id=$1 and space=$2 and grant_ref is not null', [i.id, c.space]);
+        if (external) throw new ApiError(409, 'task.wrong_state');
+      }
       if (!(i.op === 'resume' ? ['paused'] : ['running', 'paused']).includes(r.status)) throw new ApiError(409, 'task.wrong_state');
       if (i.op === 'cancel') {
         const [p] = await c.q('select 1 from positions p join opportunities o on o.id = p.opportunity_id where o.run_id = $1 and p.closed_at is null', [i.id]);

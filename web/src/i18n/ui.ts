@@ -14,6 +14,7 @@ export const UI: Pairs = {
   nav: {
     overview: ['نظرة عامة', 'Overview'],
     agent: ['الوكيل', 'Agent'],
+    'agents-performance': ['أداء الوكلاء', 'Agents Performance'],
     markets: ['الأسواق والمنصات', 'Markets & Platforms'],
     opportunities: ['الفرص والمراقبة', 'Opportunities & Watchlists'],
     portfolio: ['المحفظة والمخاطر', 'Portfolio & Risk'],

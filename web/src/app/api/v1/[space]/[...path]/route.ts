@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { agentReport } from '@/lib/agents-performance';
 import { runAction } from '@/lib/actions';
 import { connections, impact, sessionReadiness } from '@/lib/connect';
 import { ApiError, asUser } from '@/lib/db';
@@ -21,6 +22,9 @@ export async function GET(req: Request, { params }: P) {
     const args = { filters, q, sort, dir, page: Number(page) || 1, size: Number(size) || 25 };
     const [what, key, id] = path;
     return await asUser(user, async (db) => {
+      if (what === 'agents-performance' && path.length === 1) {
+        return NextResponse.json(await agentReport(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
+      }
       if (what === 'list') return NextResponse.json(await list(db, space, key, args));
       if (what === 'export') {
         const { rows } = await list(db, space, key, { ...args, page: 1, size: 5000 });

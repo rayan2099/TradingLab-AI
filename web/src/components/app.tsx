@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang } from '@/i18n';
 import { A, AppCtx, Badge, Empty, Time, useApi, useApp, useT, type Row, type Space } from './core';
 import { Logo, writeLang } from './logo';
+import { AgentsPerformancePage } from './pages/agents-performance';
 import { AgentPage, TaskPage } from './pages/agent';
 import { LibraryPage, ItemPage, SourcePage } from './pages/library';
 import { ConnectionsPage } from './pages/connections';
@@ -15,7 +16,7 @@ import { PortfolioPage, SettingsPage } from './pages/portfolio';
 import { ObservationPage, StrategiesPage, StrategyPage } from './pages/strategies';
 import { CasePage, ExperimentPage, TestingPage } from './pages/testing';
 
-export const NAV = ['overview', 'agent', 'markets', 'opportunities', 'portfolio', 'library', 'strategies', 'testing', 'settings'];
+export const NAV = ['overview', 'agent', 'agents-performance', 'markets', 'opportunities', 'portfolio', 'library', 'strategies', 'testing', 'settings'];
 
 function route(path: string[]) {
   const [a, b, c] = path;
@@ -26,6 +27,8 @@ function route(path: string[]) {
       return <MeasurePage />;
     case 'agent':
       return <AgentPage />;
+    case 'agents-performance':
+      return <AgentsPerformancePage />;
     case 'markets':
       return <MarketsPage />;
     case 'opportunities':

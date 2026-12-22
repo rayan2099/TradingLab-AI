@@ -30,8 +30,15 @@ def start(c, o: dict, ex_id: str, day: date, mode: str, speed: float = 300, now:
     if not s:
         raise ValueError("session.market_closed")
     clock = s[0] - timedelta(minutes=30) if mode == "replay" else min(max(now, s[0] - timedelta(minutes=30)), s[1])
-    return insert(c, "session_runs", "on conflict (owner_id, space, idempotency_key) do nothing", **o, exchange_id=ex_id, session_date=day, mode=mode, speed=speed,
-                  clock=clock, opens_at=s[0], closes_at=s[1], idempotency_key=key or f"{mode}:{ex_id}:{day}")
+    # This runner currently calls dsl.evaluate. The configured text model does not place these trades.
+    with c.transaction():
+        run = insert(c, "session_runs", "on conflict (owner_id, space, idempotency_key) do nothing",
+                     **o, exchange_id=ex_id, session_date=day, mode=mode, speed=speed, clock=clock,
+                     opens_at=s[0], closes_at=s[1], idempotency_key=key or f"{mode}:{ex_id}:{day}")
+        if run:
+            insert(c, "agent_run_attribution", owner_id=o["owner_id"], space=o["space"], run_id=run["id"],
+                   agent_key="builtin:rules", display_name="TradingLab Rules", version_key=dsl.ENGINE_VERSION)
+        return run
 
 
 def advance_all(c, now: datetime, max_steps: int = 4) -> int:
@@ -64,6 +71,9 @@ def advance(c, run_id, now: datetime, max_steps: int = 4) -> int:
         with c.transaction():
             run = one(c, "select * from session_runs where id = %s and status = 'running' for update skip locked", run_id)
             if not run:
+                return steps
+            # Never execute a separately attributed adapter session through the built-in rules loop.
+            if one(c, "select 1 from agent_run_attribution where run_id=%s and grant_ref is not null", run_id):
                 return steps
             if run["mode"] == "monitor":
                 target = now - timedelta(seconds=GRACE)
