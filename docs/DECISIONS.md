@@ -1,0 +1,22 @@
+# Design decisions
+
+| Decision | Reason | What it costs |
+| --- | --- | --- |
+| Local PostgreSQL for now, migrations ready for Supabase | Owner's choice on 2026-12-22 | The Supabase run is still untested |
+| The database is the queue | A task, its result and its place are saved together, so a restart cannot repeat or lose work | Suited to one team, not to very high volumes. Load was not measured. |
+| Strategies are data, not code | A version can be compared, explained and replayed exactly | A new kind of condition needs a small code change |
+| Decisions use only candles that had arrived | Otherwise tests look better than reality | Late data leads to more abstentions |
+| Rows that record history cannot be edited, even by the website's own role | A losing decision cannot be rewritten later | Corrections are new rows |
+| The final test period opens once per snapshot | Looking repeatedly turns a test into training | A new idea needs new data |
+| Discovery works without a language model | It costs nothing and is repeatable. A model only proposes rules from text, with an exact quote. | Search is limited to a fixed list of variations |
+| Rediscovering the same rules adds evidence to that strategy | Twins under one name would hide how often an idea was tried | None |
+| The website seals keys, only the worker opens them | A flaw in the website cannot reveal a key | Both need the same `CONNECTION_KEY` |
+| A saved connection has no role until you assign one | Pasting a key must not change what the agent is doing | One extra press |
+| Sandbox and real work are separate in every table | Synthetic results can never count as real | Each question names its space |
+| No order interface for a real broker exists | The safest permission is one that is not there | Live trading would be a separate project |
+| Arabic first, both languages from one pair of texts | A missing translation fails a test instead of reaching a person | Text changes need both languages |
+
+## Not received
+
+- The two visual references named in the brief did not reach the development environment. The written description was followed.
+- The addendum v2.3 mentions brief v2.2, which was not received. The work follows v2.1 plus the addendum.
