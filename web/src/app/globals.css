@@ -801,8 +801,65 @@ td .btn {
   .btn {
     min-height: 42px;
   }
-  .scroll table {
+  .scroll table:not(.cards) {
     min-width: 620px;
+  }
+  /* On a phone each row is a small card, so its state and reason are visible without scrolling sideways. */
+  .scroll:has(> .cards) {
+    border: 0;
+    overflow: visible;
+  }
+  .cards,
+  .cards tbody,
+  .cards td {
+    display: block;
+  }
+  .cards thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .cards th {
+    border: 0;
+    background: none;
+    padding: 4px 0;
+  }
+  .cards th:not(:has(button)) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .cards tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+    padding: 12px 14px;
+    margin-top: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+  }
+  .cards td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .cards td:first-child {
+    font-weight: 600;
+  }
+  .cards td.text {
+    min-width: 0;
+    grid-column: 1 / -1;
+  }
+  .cards td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 400;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

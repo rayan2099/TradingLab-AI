@@ -201,7 +201,7 @@ export async function overview(q: Q, space: Space, market?: string, platform?: s
     gates: await readiness(q, space),
     daily: await cards(CARDS.daily),
     mission: await cards(CARDS.mission),
-    today: await list(q, space, 'opportunities', { filters: { ...f, latest: 'yes' }, size: 12 }),
+    today: await list(q, space, 'opportunities', { filters: { ...f, latest: 'yes' }, size: 8 }),
     next,
     sessions: await list(q, space, 'sessions', { filters: market ? { market } : {}, size: 8 }),
     alerts: await list(q, space, 'alerts', { filters: { unread: 'yes', severity: 'warning,critical' }, size: 6 }),

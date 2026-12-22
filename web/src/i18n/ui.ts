@@ -287,6 +287,7 @@ export const UI: Pairs = {
     cases_tested: ['حالات مختبرة', 'Cases tested'],
   },
   today: {
+    all: ['عرض كل فرص الجلسة ({n})', 'Show all from this session ({n})'],
     title: ['عمليات اليوم', 'Today’s operations'],
     today: ['آخر جلسة', 'Latest session'],
     next: ['الجلسة القادمة', 'Next session'],

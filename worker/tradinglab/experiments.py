@@ -137,6 +137,13 @@ def make_strategy(c, o, kind, name_ar, name_en, spec, ex_id, explain, parents=()
     return make_version(c, o, s, 1, spec, ex_id, explain, parents, stage_name, reason)
 
 
+def _same_or_new(c, o, kind, name_ar, name_en, spec, ex_id, *rest, **kw):
+    """A repeated discovery that reaches the same rules adds evidence to that strategy instead of a twin under the same name."""
+    old = one(c, """select v.* from strategy_current v where v.owner_id = %s and v.space = %s and v.kind = %s and v.author_kind = 'agent' and v.spec_hash = %s
+        and v.scope->'exchanges' ? %s order by v.created_at limit 1""", o["owner_id"], o["space"], kind, dsl.spec_hash(spec), ex_id)
+    return old or make_strategy(c, o, kind, name_ar, name_en, spec, ex_id, *rest, **kw)
+
+
 def make_version(c, o, strat, n, spec, ex_id, explain, parents=(), stage_name="hypothesis", reason="created"):
     v = insert(c, "strategy_versions", **o, strategy_id=strat["id"], version=n, spec=spec, scope={"exchanges": [ex_id], "timeframes": [spec["tf"]]}, explain=explain, spec_hash=dsl.spec_hash(spec))
     for p in parents:
@@ -211,10 +218,10 @@ def discover(c, task, cp: dict) -> dict | None:
         real = [x for x in cp["scores"] if x[2] != cp["base_metrics"]] or cp["scores"]
         best = {k: max((x for x in real if x[0] == k), key=lambda x: score(x[2])) for k in ("adapted", "independent")}
         a, b = (vs[best[k][1]] for k in ("adapted", "independent"))
-        v1 = make_strategy(c, o, "adapted", "نسخة معدّلة: " + _label(a[1])[0], "Adapted: " + _label(a[1])[1], a[2], ex_id, _explain("adapted", a[1]), [base], cp["obs"], stage_name="testing", reason="selected_on_dev")
-        v2 = make_strategy(c, o, "independent", "ارتداد بعد هبوط سريع", "Rebound after a fast drop", b[2], ex_id, _explain("independent", b[1]), (), cp["obs"], stage_name="testing", reason="selected_on_dev")
+        v1 = _same_or_new(c, o, "adapted", "نسخة معدّلة: " + _label(a[1])[0], "Adapted: " + _label(a[1])[1], a[2], ex_id, _explain("adapted", a[1]), [base], cp["obs"], stage_name="testing", reason="selected_on_dev")
+        v2 = _same_or_new(c, o, "independent", "ارتداد بعد هبوط سريع", "Rebound after a fast drop", b[2], ex_id, _explain("independent", b[1]), (), cp["obs"], stage_name="testing", reason="selected_on_dev")
         hybrid = {"tf": base["spec"]["tf"], "combine": "any", "components": [{"key": "reference", "spec": base["spec"]}, {"key": "rebound", "spec": b[2]}]}
-        v3 = make_strategy(c, o, "hybrid", "دمج المرجع مع الارتداد", "Reference combined with rebound", hybrid, ex_id, _explain("hybrid", ""), [base, v2], cp["obs"], stage_name="testing", reason="selected_on_dev")
+        v3 = _same_or_new(c, o, "hybrid", "دمج المرجع مع الارتداد", "Reference combined with rebound", hybrid, ex_id, _explain("hybrid", ""), [base, v2], cp["obs"], stage_name="testing", reason="selected_on_dev")
         ab = create_experiment(c, o, task["id"], f"Ablation {ex_id} (development)", "ablation", snap, "dev", [v3["id"]], base["id"], trials=len(vs) + 6)
         return cp | {"step": "ablation", "i": 0, "exp": str(ab["id"]), "new": [str(v["id"]) for v in (v1, v2, v3)], "indep": b[1]}
     if cp["step"] == "ablation":

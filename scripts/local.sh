@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the whole platform on this machine: database migrations, website and background worker.
-# Needs Node 20.9+, Python 3.11+, psql, and either Docker or your own PostgreSQL 16 (set ADMIN_DATABASE_URL in .env).
+# Needs Node 20.9+, Python 3.12+, psql, and either Docker or your own PostgreSQL 16 (set ADMIN_DATABASE_URL in .env).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 secret() { python3 -c 'import secrets; print(secrets.token_hex(32))'; }

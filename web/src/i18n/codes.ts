@@ -551,6 +551,8 @@ export const CODES: Pairs = {
     actions: ['إجراء', 'Actions'],
     space: ['مساحة العمل', 'Workspace'],
     symbol: ['الرمز', 'Symbol'],
+    reason_next: ['السبب والخطوة التالية', 'Reason and next step'],
+    state_updated: ['الحالة وآخر تحديث', 'State and last update'],
     market_platform: ['السوق والمنصة', 'Market and platform'],
     strategy_tf: ['الاستراتيجية والإطار', 'Strategy and timeframe'],
     delay_min: ['التأخير بالدقائق', 'Delay in minutes'],

@@ -26,17 +26,19 @@ const two = (a: React.ReactNode, b: React.ReactNode) => (
 );
 /** The same facts as the full list, in fewer columns so that the alerts fit beside them. */
 function useTodayCols(): Col[] {
-  const { t, strat } = useT();
-  const skip = ['platform', 'timeframe'];
-  return OPP_COLS.filter((c) => !skip.includes(c.k)).map((c) =>
-    c.k === 'exchange_id'
-      ? { ...c, label: 'col.market_platform', cell: (r) => two(t(`market.${r.exchange_id}`), r.platform ?? '—') }
-      : c.as === 'strategy'
-        ? { ...c, label: 'col.strategy_tf', cell: (r) => two(strat(r), t(`tf.${r.timeframe}`)) }
-        : c.k === 'updated_at'
-          ? { ...c, cell: (r) => <Time v={r.updated_at} tz={r.tz} date={false} /> }
-          : c,
-  );
+  const { t, strat, reason } = useT();
+  return [
+    OPP_COLS[0],
+    { k: 'exchange_id', label: 'col.market_platform', cell: (r) => two(t(`market.${r.exchange_id}`), r.platform ?? '—') },
+    { k: 'strategy', label: 'col.strategy_tf', cell: (r) => two(strat(r), t(`tf.${r.timeframe}`)) },
+    { k: 'state', label: 'col.state_updated', cell: (r) => two(<Badge v={r.state} k="state" />, <Time v={r.updated_at} tz={r.tz} date={false} />) },
+    {
+      k: 'reason',
+      as: 'reason',
+      label: 'col.reason_next',
+      cell: (r) => two(reason(r.reason, r.params), `${t('col.next_action')}: ${t(`next.${r.next_action}`)}`),
+    },
+  ];
 }
 const Period = ({ a, b }: { a: string; b: string }) =>
   a.slice(0, 10) === b.slice(0, 10) ? (
@@ -353,7 +355,16 @@ export function OverviewPage() {
                     </button>
                   ))}
                 </div>
-                {tab === 'today' && <Plain rows={d.today.rows} cols={todayCols} link={(x) => `opportunities/${x.id}`} empty="today" />}
+                {tab === 'today' && (
+                  <>
+                    <Plain rows={d.today.rows} cols={todayCols} link={(x) => `opportunities/${x.id}`} empty="today" />
+                    {d.today.total > d.today.rows.length && (
+                      <p>
+                        <A to="opportunities?latest=yes">{t('today.all', { n: d.today.total })}</A>
+                      </p>
+                    )}
+                  </>
+                )}
                 {tab === 'next' &&
                   (d.next.length ? (
                     <div className="stack lg">

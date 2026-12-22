@@ -249,6 +249,40 @@ def test_discovery_records_every_attempt_and_leaves_the_active_version_alone(db,
     assert one(db, "select version_id from active_now where owner_id = %s and exchange_id = 'SYNN'", user) == before
     obs = one(db, "select * from observations where owner_id = %s and code = 'near_miss_study'", user)
     assert obs["supports"] and obs["opposes"]
+    # the same search again reaches the same rules: more evidence, no twin strategies
+    again = add_task(web, "strategy.discover", {"exchange_id": "SYNN"}, key="again")
+    drain(db)
+    assert result(db, again)["status"] == "done"
+    assert one(db, "select count(*) n from strategy_current where owner_id = %s and author_kind = 'agent'", user)["n"] == 3
+    assert one(db, "select count(*) n from experiments where owner_id = %s", user)["n"] == 6
+
+
+def test_a_requested_replay_runs_through_the_queue(db, demo, web, user):
+    t = add_task(web, "session.start", {"exchange_id": "SYNN", "date": DAY.isoformat(), "speed": 100000})
+    closed = add_task(web, "session.start", {"exchange_id": "SYNN", "date": "2026-11-15", "speed": 300})
+    drain(db)
+    run = one(db, "select * from session_runs where id = %s", result(db, t)["output"]["session_id"])
+    assert (run["mode"], run["exchange_id"], run["session_date"]) == ("replay", "SYNN", DAY)
+    assert result(db, closed)["status"] != "done" and result(db, closed)["error_code"] == "session.market_closed"
+
+
+def test_a_built_case_hides_what_came_after(db, demo, web, user):
+    ins = one(db, "select * from instruments where owner_id = %s and exchange_id = 'SYNN' and symbol = 'NOOR'", user)
+    cut = datetime(2026, 11, 17, 18, 0, tzinfo=UTC)
+    empty = add_task(web, "case.build", {"instrument_id": str(ins["id"]), "cutoff": cut.isoformat()}, key="empty")
+    drain(db)
+    assert result(db, empty)["error_code"] == "lab.no_data"   # nothing was stored for that day yet
+    drive(db, begin(db, demo, "SYNN"))
+    ok = add_task(web, "case.build", {"instrument_id": str(ins["id"]), "cutoff": cut.isoformat()})
+    off = add_task(web, "case.build", {"instrument_id": str(ins["id"]), "cutoff": (cut + timedelta(minutes=7)).isoformat()}, key="off")
+    drain(db)
+    assert result(db, ok)["status"] == "done", result(db, ok)["error_code"]
+    case = one(db, "select * from cases where id = %s", result(db, ok)["output"]["case_id"])
+    assert case["bars"] and max(b[1] for b in case["bars"]) == int(cut.timestamp())
+    answer = one(db, "select * from case_outcomes where case_id = %s", case["id"])
+    assert answer["reference_verdict"] == "unlabelled" and min(b[1] for b in answer["future_bars"]) > cut.timestamp()
+    assert not web.execute("select 1 from case_outcomes where case_id = %s", (case["id"],)).fetchall()
+    assert result(db, off)["error_code"] == "case.cutoff_not_on_bar"
 
 
 def test_agent_cannot_activate_a_version_for_real_work(db, demo, user, web):

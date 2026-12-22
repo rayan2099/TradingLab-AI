@@ -276,7 +276,7 @@ export function SessionPage({ id }: { id: string }) {
 }
 
 export function Evidence({ rows }: { rows: Row[] }) {
-  const { t } = useT();
+  const { t, join } = useT();
   return (
     <div className="scroll">
       <table>
@@ -300,13 +300,7 @@ export function Evidence({ rows }: { rows: Row[] }) {
                     · <bdi>{t(`component.${e.component}`)}</bdi>
                   </span>
                 )}
-                <div className="small muted">
-                  <bdi className="num">
-                    {Object.entries(e.params ?? {})
-                      .map(([k, v]) => `${k}=${v}`)
-                      .join(', ')}
-                  </bdi>
-                </div>
+                <div className="small muted">{join(Object.entries(e.params ?? {}).map(([k, v]) => `${t(`param.${k}`)} ${v}`))}</div>
               </td>
               <td>{t(`role.${e.role}`)}</td>
               <td>

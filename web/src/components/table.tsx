@@ -66,24 +66,28 @@ export function Plain({
   if (!rows.length) return <Empty k={empty} />;
   return (
     <div className="scroll" onKeyDown={move}>
-      <table>
-        <thead>
-          <tr>
+      <table className="cards" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
             {cols.map((c) => (
-              <th key={c.k + c.as} scope="col" className={kind(c)}>
+              <th key={c.k + c.as} scope="col" role="columnheader" className={kind(c)}>
                 {t(c.label ?? `col.${c.k}`)}
               </th>
             ))}
-            {actions && <th scope="col">{t('col.actions')}</th>}
+            {actions && (
+              <th scope="col" role="columnheader">
+                {t('col.actions')}
+              </th>
+            )}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((r, i) => (
-            <tr key={r.id ?? i}>
+            <tr role="row" key={r.id ?? i}>
               {cols.map((c, j) => {
                 const to = j === 0 && link?.(r);
                 return (
-                  <td key={c.k + c.as} className={kind(c)}>
+                  <td role="cell" key={c.k + c.as} className={kind(c)} data-label={t(c.label ?? `col.${c.k}`)}>
                     {to ? (
                       <A to={to}>
                         <Cell r={r} c={c} />
@@ -94,7 +98,11 @@ export function Plain({
                   </td>
                 );
               })}
-              {actions && <td>{actions(r)}</td>}
+              {actions && (
+                <td role="cell" data-label={t('col.actions')}>
+                  {actions(r)}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -186,13 +194,14 @@ export function List({
       <State of={r}>
         {r.data && r.data.rows.length ? (
           <div className="scroll" onKeyDown={move}>
-            <table>
-              <thead>
-                <tr>
+            <table className="cards" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
                   {cols.map((c) => (
                     <th
                       key={c.k + c.as}
                       scope="col"
+                      role="columnheader"
                       className={kind(c)}
                       aria-sort={by === c.k ? (sp.get('dir') === 'asc' ? 'ascending' : 'descending') : undefined}
                     >
@@ -205,16 +214,20 @@ export function List({
                       )}
                     </th>
                   ))}
-                  {actions && <th scope="col">{t('col.actions')}</th>}
+                  {actions && (
+                    <th scope="col" role="columnheader">
+                      {t('col.actions')}
+                    </th>
+                  )}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {r.data.rows.map((x) => (
-                  <tr key={x.id}>
+                  <tr role="row" key={x.id}>
                     {cols.map((c, j) => {
                       const to = j === 0 && link?.(x);
                       return (
-                        <td key={c.k + c.as} className={kind(c)}>
+                        <td role="cell" key={c.k + c.as} className={kind(c)} data-label={t(c.label ?? `col.${c.k}`)}>
                           {to ? (
                             <A to={to}>
                               <Cell r={x} c={c} />
@@ -225,7 +238,11 @@ export function List({
                         </td>
                       );
                     })}
-                    {actions && <td>{actions(x)}</td>}
+                    {actions && (
+                      <td role="cell" data-label={t('col.actions')}>
+                        {actions(x)}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

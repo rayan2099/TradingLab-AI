@@ -1,0 +1,72 @@
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ADMIN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54329/postgres
+  TL_LOCAL_DB_PASSWORD: local-only # throwaway database that exists only during this run
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: &db
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['54329:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: pip install -e 'worker[dev]'
+      - run: ruff check worker
+      - run: scripts/db-setup.sh
+        env: { TL_DB_NAME: tradinglab_test }
+      - run: pytest -q
+        working-directory: worker
+        env: { TEST_ADMIN_URL: 'postgres://postgres:postgres@127.0.0.1:54329/tradinglab_test' }
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: *db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12' }
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Start the platform the way the README says
+        run: |
+          nohup scripts/local.sh > platform.log 2>&1 &
+          for _ in $(seq 150); do curl -sf -o /dev/null http://localhost:3000/login && exit 0; sleep 2; done
+          cat platform.log; exit 1
+      - run: npx playwright test
+        working-directory: web
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: browser-results, path: "web/test-results\nplatform.log", retention-days: 7 }
