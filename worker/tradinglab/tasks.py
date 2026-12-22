@@ -4,12 +4,12 @@ import io
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from . import experiments, model, sessions
+from . import connect, experiments, model, sessions
 from .db import alert, exchange, insert, one, own, rows
 from .engine import dsl
 from .engine.bars import Bar, aggregate
 from .experiments import Refused
-from .providers import ProviderDown, make
+from .providers import PROVIDERS, ProviderDown, make
 from .seed import seed
 
 LEASE = timedelta(minutes=5)
@@ -38,6 +38,8 @@ def h_connection(c, t, cp):
         got = one(c, "select max(created_at) at from webhook_events where connection_id = %s", x["id"])["at"]
         c.execute("update connections set last_checked_at = %s, last_ok_at = %s, status = %s, last_error = %s where id = %s", (now, got, "connected" if got else "not_tested", None if got else "no_alert_received", x["id"]))
         return "done", {"status": "connected" if got else "not_tested"}
+    if x["provider_key"] not in PROVIDERS:
+        return "done", connect.run_check(c, x, now)
     try:
         caps = make(x).check()
     except ProviderDown:
@@ -47,16 +49,27 @@ def h_connection(c, t, cp):
     if x["provider_key"] == "file_import" and not one(c, "select 1 from candles where connection_id = %s limit 1", x["id"]):
         status = "not_tested"   # nothing has been read through it yet
     c.execute("update connections set status = %s, capabilities = %s::jsonb, last_error = null, last_checked_at = %s, last_ok_at = case when %s = 'connected' then %s else last_ok_at end where id = %s", (status, json.dumps(caps), now, status, now, x["id"]))
-    for ins in rows(c, "select * from instruments where owner_id = %s and space = %s and exchange_id = any(%s)", t["owner_id"], t["space"], caps["markets"]):
-        insert(c, "instrument_aliases", "on conflict (connection_id, provider_symbol) do nothing", **own(t), instrument_id=ins["id"], connection_id=x["id"], provider_symbol=ins["symbol"] if len(caps["markets"]) == 1 else f"{ins['symbol']}@{ins['exchange_id']}")
+    connect.alias(c, x, caps["markets"])
     if status == "connected":
         for m in caps["markets"]:
-            r = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s", t["owner_id"], t["space"], m)
+            r = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s and mode = 'any'", t["owner_id"], t["space"], m)
             if not r:
                 insert(c, "routes", **own(t), exchange_id=m, primary_id=x["id"])
             elif not r["fallback_id"] and r["primary_id"] != x["id"]:
                 c.execute("update routes set fallback_id = %s, updated_at = %s where id = %s", (x["id"], now, r["id"]))
     return "done", {"status": status, "capabilities": caps}
+
+
+def h_sign_in(c, t, cp):
+    return "done", connect.sign_in(c, _get(c, t, "connections", t["input"]["connection_id"]), datetime.now(UTC))
+
+
+def h_signed_in(c, t, cp):
+    return "done", connect.finish_sign_in(c, _get(c, t, "connections", t["input"]["connection_id"]), datetime.now(UTC))
+
+
+def h_forget(c, t, cp):
+    return "done", connect.forget(c, _get(c, t, "connections", t["input"]["connection_id"]), datetime.now(UTC))
 
 
 def spent(c, o):
@@ -70,7 +83,7 @@ def budget(c, o):
 
 
 def h_extract(c, t, cp):
-    m = model.for_space(t["space"])
+    m = model.for_owner(c, own(t))
     if not m:
         raise Blocked("model.not_connected")
     sv = _get(c, t, "source_versions", t["input"]["source_version_id"])
@@ -189,13 +202,13 @@ def h_import(c, t, cp):
         markets = sorted({*conn["config"].get("markets", []), ins["exchange_id"]})
         c.execute("update connections set status = 'connected', last_ok_at = now(), last_checked_at = now(), last_error = null, config = config || %s::jsonb, capabilities = capabilities || %s::jsonb where id = %s", (json.dumps({"markets": markets}), json.dumps({"markets": markets}), conn["id"]))
         insert(c, "instrument_aliases", "on conflict (connection_id, provider_symbol) do nothing", **own(t), instrument_id=ins["id"], connection_id=conn["id"], provider_symbol=f"{ins['symbol']}@{ins['exchange_id']}")
-        insert(c, "routes", "on conflict (owner_id, space, exchange_id) do nothing", **own(t), exchange_id=ins["exchange_id"], primary_id=conn["id"])
+        insert(c, "routes", "on conflict (owner_id, space, exchange_id, mode) do nothing", **own(t), exchange_id=ins["exchange_id"], primary_id=conn["id"])
     return "done", {"stored": len(good) - dup, "duplicates": dup, "invalid": bad, "outside_session": outside}
 
 
 def h_session(c, t, cp):
     i = t["input"]
-    if not one(c, "select 1 from routes where owner_id = %s and space = %s and exchange_id = %s", t["owner_id"], t["space"], i["exchange_id"]):
+    if not one(c, "select 1 from routes where owner_id = %s and space = %s and exchange_id = %s and mode in ('any', 'replay')", t["owner_id"], t["space"], i["exchange_id"]):
         raise Refused("session.no_route")
     try:
         r = sessions.start(c, own(t), i["exchange_id"], date.fromisoformat(i["date"]), "replay", float(i.get("speed", 300)), key=f"replay:{t['id']}")
@@ -260,12 +273,12 @@ def h_discover(c, t, cp):
 
 
 def h_assignment(c, t, cp):
-    if not model.for_space("work"):
+    if not model.for_owner(c, own(t)):
         raise Blocked("model.not_connected")
     raise Blocked("assignment.choose_tool")   # free text is stored; it never selects tools or permissions by itself
 
 
-HANDLERS = {"sandbox.seed": h_seed, "connection.test": h_connection, "rule.extract": h_extract, "case.decide": h_case, "case.retest": h_case, "candles.import": h_import, "session.start": h_session, "case.build": h_case_build,
+HANDLERS = {"sandbox.seed": h_seed, "connection.test": h_connection, "connection.sign_in": h_sign_in, "connection.signed_in": h_signed_in, "connection.forget": h_forget, "rule.extract": h_extract, "case.decide": h_case, "case.retest": h_case, "candles.import": h_import, "session.start": h_session, "case.build": h_case_build,
             "snapshot.build": h_snapshot, "experiment.run": h_experiment, "strategy.discover": h_discover, "assignment": h_assignment}
 
 

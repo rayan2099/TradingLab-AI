@@ -21,8 +21,8 @@ def add_task(web, kind, input=None, key=None, space="sandbox", exploration=False
 
 def drain(db, limit=400):
     now = datetime.now(UTC) + timedelta(hours=1)
-    for _ in range(limit):
-        if not tasks.run_one(db, "t", now):
+    for i in range(limit):
+        if not tasks.run_one(db, "t", now + timedelta(minutes=i)):   # time passes, so a waiting retry comes due
             return
     raise AssertionError("queue did not drain")
 

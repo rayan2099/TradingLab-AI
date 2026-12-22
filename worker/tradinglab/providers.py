@@ -15,6 +15,9 @@ from .engine.calendar import Exchange
 
 class ProviderDown(Exception):
     """The provider could not be reached. Only its own scope is affected."""
+    def __init__(self, code: str = "outage"):
+        super().__init__(code)
+        self.code = code if "." in code else "outage"
 
 
 

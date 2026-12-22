@@ -4,11 +4,12 @@ A session is a durable row. Every 15-minute step runs in one transaction that st
 the checkpoint together, so a crash or a closed browser loses nothing and a restart repeats nothing."""
 from datetime import UTC, date, datetime, timedelta
 
+from . import connect
 from .db import alert, exchange, insert, one, own, rows
 from .engine import dsl
 from .engine.bars import TF_SECONDS, Bar, aggregate
 from .engine.trading import Book, Costs, exit_on, policy_error, size_order
-from .providers import ProviderDown, make, merge, utc
+from .providers import ProviderDown, merge, utc
 
 STEP = 900
 GRACE = 60            # seconds a live bar may take to arrive before the step runs
@@ -73,7 +74,8 @@ class Session:
         self.c, self.run, self.now, self.o = c, run, now, own(run)
         self.ex = exchange(c, run["exchange_id"])
         self.cp = run["checkpoint"]
-        self.route = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s", run["owner_id"], run["space"], self.ex.id)
+        # a source chosen for this kind of session comes before the general one
+        self.route = one(c, "select * from routes where owner_id = %s and space = %s and exchange_id = %s and mode in ('any', %s) order by mode = 'any' limit 1", run["owner_id"], run["space"], self.ex.id, run["mode"])
         self.conns = {x["id"]: x for x in rows(c, "select * from connections where owner_id = %s and space = %s and kind = 'market_data'", run["owner_id"], run["space"])}
         self.kills = {k["connection_id"] for k in rows(c, "select * from kill_now where owner_id = %s and space = %s and active", run["owner_id"], run["space"])}
         self.instruments = {i["id"]: i for i in rows(c, "select * from instruments where owner_id = %s and space = %s and exchange_id = %s order by symbol", run["owner_id"], run["space"], self.ex.id)}
@@ -140,7 +142,7 @@ class Session:
                 continue
             conn = self.conns[cid]
             try:
-                feed = make(conn)
+                feed = connect.feed(self.c, conn)
                 aliases = {a["instrument_id"]: a["provider_symbol"] for a in rows(self.c, "select * from instrument_aliases where connection_id = %s", cid)}
                 primed = self.cp.setdefault("primed", {})
                 n = 0
@@ -158,11 +160,11 @@ class Session:
                     for d, tf in todo:
                         for b, arrived in feed.bars(self.ex, aliases[iid], d, tf, ts):
                             n += self.store(iid, cid, tf, b, arrived, t)
-                self.c.execute("update connections set requests = requests + 1, last_ok_at = %s, last_checked_at = %s, status = 'connected', last_error = null where id = %s", (self.now, self.now, cid))
+                self.c.execute("update connections set requests = requests + 1, last_ok_at = %s, last_checked_at = %s, status = 'connected', last_error = null, readiness = case when readiness is null then null else coalesce(capabilities->>'readiness', 'ready') end where id = %s", (self.now, self.now, cid))
                 self.recovered(cid, t)
-            except ProviderDown:
-                self.c.execute("update connections set status = 'error', last_error = 'outage', last_checked_at = %s where id = %s", (self.now, cid))
-                self.outage(cid, t, "outage")
+            except ProviderDown as e:
+                self.c.execute("update connections set status = 'error', last_error = %s, readiness = %s, last_checked_at = %s where id = %s", (e.code, getattr(e, "readiness", None), self.now, cid))
+                self.outage(cid, t, e.code)
 
     def store(self, iid, cid, tf, b, arrived, t):
         cur = self.c.execute("""insert into candles (owner_id, space, instrument_id, connection_id, tf, open_ts, close_ts, arrived_at, o, h, l, c, v, delayed)
@@ -390,6 +392,10 @@ class Session:
         acc, pol = self.account(), self.policy()
         if not acc:
             return refuse("risk.no_account")
+        wallet = one(self.c, """select x.status from role_defaults r join connections x on x.id = r.connection_id where r.owner_id = %s and r.space = %s and r.role = 'paper'
+            and coalesce(r.exchange_id, %s) = %s order by r.exchange_id is null limit 1""", self.o["owner_id"], self.o["space"], self.ex.id, self.ex.id)
+        if wallet and wallet["status"] != "connected":
+            return refuse("risk.wallet_stopped")
         if err := policy_error(pol):
             return refuse(err)
         age = (self.now - t).total_seconds() / 60 if self.run["mode"] == "monitor" else 0

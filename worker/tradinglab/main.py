@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from . import sessions, tasks
-from .db import connect
+from . import sessions, tasks, vault
+from .db import J, connect
 from .engine.dsl import ENGINE_VERSION
 
 stop = False
@@ -18,7 +18,7 @@ stop = False
 def tick(c, worker: str, now: datetime | None = None) -> bool:
     """One pass. Sessions always run before the task queue, so exploration cannot delay monitoring."""
     now = now or datetime.now(UTC)
-    c.execute("insert into tl.worker_heartbeats values (%s, %s, %s, '{}') on conflict (worker_id) do update set at = excluded.at, version = excluded.version", (worker, now, ENGINE_VERSION))
+    c.execute("insert into tl.worker_heartbeats values (%s, %s, %s, %s) on conflict (worker_id) do update set at = excluded.at, version = excluded.version, info = excluded.info", (worker, now, ENGINE_VERSION, J({"key": vault.key_id()})))
     opened = sessions.run_schedules(c, now)
     steps = sessions.advance_all(c, now)
     kind = tasks.run_one(c, worker, now)
