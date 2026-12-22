@@ -24,3 +24,9 @@ venv/
 .DS_Store
 .idea/
 .vscode/
+
+# Test and local artefacts
+test-results/
+playwright-report/
+.local/
+.ruff_cache/
