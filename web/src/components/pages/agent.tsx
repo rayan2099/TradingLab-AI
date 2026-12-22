@@ -54,17 +54,18 @@ export function AgentPage() {
         <>
           <AgentStatus />
           <Card title={t('agent.assign')}>
-            {model && !model.provider && (
-              <p className="note warn">
-                {t('agent.no_model')} <A to="settings">{t('nav.settings')}</A>
-              </p>
-            )}
             <Form
               fields={[{ k: 'text', type: 'area', label: 'agent.assign_text' }]}
               submit="agent.send"
               onSubmit={(v) => act('assignment.add', { ...v, requestId: rid() })}
             />
             <p className="small muted">{t('agent.assign_note')}</p>
+            <Examples />
+            {model && !model.provider && (
+              <p className="small muted">
+                {t('agent.no_model')} <A to="settings/connections">{t('nav.settings')}</A>
+              </p>
+            )}
           </Card>
           <Card title={t('agent.flow')}>
             <div className="flow">
@@ -202,6 +203,88 @@ export function AgentPage() {
     </>
   );
 }
+/** Wordings the agent reads without a language model. The browser tests send every one of them. */
+export const EXAMPLES = ['discover', 'replay', 'extract', 'connections', 'snapshot', 'compare'];
+function Examples() {
+  const { t } = useT();
+  return (
+    <details>
+      <summary>{t('assignment.examples')}</summary>
+      <ul>
+        {EXAMPLES.map((k) => (
+          <li key={k}>{t(`assignment_example.${k}`)}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** What the agent understood, what it is doing about it, and a way forward when it did not understand. */
+function Assignment({ d }: { d: Row }) {
+  const { t, reason } = useT();
+  const { act } = useAct();
+  const { task, steps } = d;
+  const plan = (task.checkpoint.steps as Row[] | undefined) ?? [];
+  const open = task.status === 'blocked' && !plan.length;
+  return (
+    <Card title={t('assignment.title')}>
+      <p className="quote pre" dir="auto">
+        {task.input.text}
+      </p>
+      {plan.length > 0 && (
+        <>
+          <h3>{t('assignment.understood')}</h3>
+          <ol>
+            {plan.map((p, i) => {
+              const s = steps.find((x: Row) => x.id === p.task_id);
+              return (
+                <li key={i}>
+                  {t(`kind.${p.kind}`)} <bdi className="muted">{p.about}</bdi>{' '}
+                  {s ? (
+                    <>
+                      <Badge v={s.status} k="status" live={s.status === 'running'} /> <A to={`agent/${s.id}`}>{t('assignment.open_step')}</A>
+                      {s.status === 'blocked' && <span className="small"> {reason(s.block_code, {}, 'block')}</span>}
+                      {s.status === 'failed' && (
+                        <span className="small">
+                          {' '}
+                          <Stuck x={s} />
+                        </span>
+                      )}
+                      {s.output && <Output o={s.output} />}
+                    </>
+                  ) : (
+                    <span className="small muted">{t('assignment.not_started')}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+      {task.checkpoint.limits?.length > 0 && (
+        <p className="small muted">
+          {t('assignment.limits')} <bdi>{task.checkpoint.limits.join(' · ')}</bdi>
+        </p>
+      )}
+      {task.checkpoint.part && (
+        <p>
+          {t('assignment.part')} <bdi>«{task.checkpoint.part}»</bdi>
+        </p>
+      )}
+      {(open || (task.status === 'failed' && !plan.length)) && (
+        <>
+          <Examples />
+          <Form
+            fields={[{ k: 'text', type: 'area', label: 'assignment.reword' }]}
+            initial={{ text: task.input.text }}
+            submit="agent.send"
+            onSubmit={(v) => act('assignment.add', { ...v, replaces: task.id, requestId: rid() })}
+          />
+        </>
+      )}
+    </Card>
+  );
+}
 function Stuck({ x }: { x: Row }) {
   const { reason, t } = useT();
   if (x.status === 'blocked') return <>{reason(x.block_code, {}, 'block')}</>;
@@ -249,13 +332,9 @@ export function TaskPage({ id }: { id: string }) {
                 ],
               ]}
             />
-            {d.task.kind === 'assignment' && (
-              <p className="quote pre" dir="auto">
-                {d.task.input.text}
-              </p>
-            )}
             {d.task.output && <Output o={d.task.output} />}
           </Card>
+          {d.task.kind === 'assignment' && <Assignment d={d} />}
           <Card title={t('task.log')}>
             {d.events.length ? (
               <ol className="time">
@@ -264,6 +343,7 @@ export function TaskPage({ id }: { id: string }) {
                     {t(`event.${e.code}`, {
                       ...e.params,
                       step: e.params.step && t(`step.${e.params.step}`),
+                      kind: e.params.kind && t(`kind.${e.params.kind}`),
                       why: e.params.why && reason(e.params.why, {}, 'block'),
                       i: (e.params.i ?? 0) + 1,
                     })}{' '}

@@ -192,12 +192,16 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
   task: async (q, space, id) => {
     const task = need(await q('select * from tasks where id = $1 and space = $2', [id, space]));
     if (task.kind === 'candles.import') task.input = { ...(task.input as Row), csv: '…' };
+    const steps = await q(
+      'select id, kind, status, block_code, error_code, output, updated_at from tasks where space = $1 and starts_with(idempotency_key, $2) order by created_at',
+      [space, `step:${id}:`],
+    );
     const events = await q('select code, params, created_at from task_events where task_id = $1 order by created_at', [id]);
     const costs = await q('select kind, usd, created_at from cost_entries where task_id = $1 order by created_at', [id]);
     const calls = await q(
       `select c.*, coalesce((select json_agg(json_build_object('id', p.id, 'ordinal', p.ordinal, 'title', s.title, 'version', v.version, 'included', m.included, 'reason', m.reason) order by p.ordinal) from model_passages m join passages p on p.id = m.passage_id join source_versions v on v.id = p.source_version_id join sources s on s.id = v.source_id where m.model_call_id = c.id), '[]') passages from model_calls c where c.task_id = $1`,
       [id],
     );
-    return { task, events, costs, calls };
+    return { task, steps, events, costs, calls };
   },
 };

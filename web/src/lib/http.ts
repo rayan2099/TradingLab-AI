@@ -21,7 +21,7 @@ export async function requireUser() {
 export function sameOrigin(req: Request) {
   const origin = req.headers.get('origin');
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (!origin || !host || new URL(origin).host !== host) throw new ApiError(403, 'auth.cross_site');
+  if (!origin || !host || !URL.canParse(origin) || new URL(origin).host !== host) throw new ApiError(403, 'auth.cross_site');
 }
 
 export async function readJson(req: Request, max = 3_000_000) {

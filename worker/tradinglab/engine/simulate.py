@@ -48,68 +48,77 @@ def simulate(data: dict, spec: dict, costs: Costs, policy: dict, start: int, end
     books = {s: d for s, d in sorted(data.items()) if s != "_last"}
     for s, d in books.items():
         books[s] = d | {"bars": [b for b in d["bars"] if b.end <= end], "ctx": [b for b in d["ctx"] if b.end <= end]}
-    events = sorted((b.end, s, i) for s, d in books.items() for i, b in enumerate(d["bars"]) if b.t >= start)
+    steps = {}
+    for s, d in books.items():
+        for i, b in enumerate(d["bars"]):
+            if b.t >= start:
+                steps.setdefault(b.t, []).append((s, i, b))
     cash0, peak = cash, cash
     open_pos, pending, trades, curve, price = {}, {}, [], [], {}
     counts = {"qualified": 0, "reject": 0, "abstain": 0, "refused": 0}
     refused, missed = {}, []
     day_start, day_key, cptr = cash, None, dict.fromkeys(books, 0)
     equity = lambda: cash + sum(p["qty"] * price[s] for s, p in open_pos.items())  # noqa: E731
-    t_prev = None
-    for t, s, i in events:
-        d, b = books[s], books[s]["bars"][i]
-        if t_prev is not None and t != t_prev:
-            e = equity()
-            peak = max(peak, e)
-            curve.append((t_prev, round(e, 4)))
-        t_prev = t
-        while cptr[s] < len(d["ctx"]) and d["ctx"][cptr[s]].end <= b.t:
-            cptr[s] += 1
-        if b.t // 86400 != day_key:
-            day_key, day_start = b.t // 86400, equity()
-        if b.missing:
-            pending.pop(s, None)
-        else:
-            if s in pending:
-                sig = pending.pop(s)
-                exposure = sum(p["qty"] * price[k] for k, p in open_pos.items())
-                qty, why, _ = size_order(policy, Book(equity(), peak, day_start, cash, exposure, frozenset(open_pos)), s, b.o, sig["stop"], d["lot"], costs)
-                entry = costs.buy(b.o)
-                if qty and entry > sig["stop"]:
-                    fee = costs.fee(qty * entry)
-                    cash -= qty * entry + fee
-                    open_pos[s] = sig | {"qty": qty, "entry": entry, "raw": b.o, "fee": fee, "at": b.t, "held": 0, "target": entry + sig["r"] * (entry - sig["stop"])}
-                else:
-                    counts["refused"] += 1
-                    why = why if not qty else "risk.gap_through_stop"
-                    refused[why] = refused.get(why, 0) + 1
-            price[s] = b.c
-            if s in open_pos:
-                p = open_pos[s]
-                p["held"] += 1
-                if x := exit_on(b, p["stop"], p["target"], p["held"], p["max_bars"], b.end in last, costs):
-                    fee = costs.fee(p["qty"] * x[0])
-                    cash += p["qty"] * x[0] - fee
-                    net = p["qty"] * (x[0] - p["entry"]) - p["fee"] - fee
-                    raw = {"target": x[0]}.get(x[1], x[0] / (1 - costs.slippage_bps / 1e4))
-                    gross = p["qty"] * (raw - p["raw"])
-                    trades.append(Trade(s, p["qty"], p["signal"], p["at"], b.end, p["entry"], p["stop"], p["target"], x[0], x[1], gross, gross - net, net, net / (p["qty"] * (p["entry"] - p["stop"]))))
-                    del open_pos[s]
-        if b.end in last or s in open_pos or s in pending:
-            continue
-        dec = evaluate(spec, d["bars"], d["ctx"][:cptr[s]], b.end, d["tick"], i)
-        if dec.verdict == "wait":
-            continue
-        counts[dec.verdict] += 1
-        if dec.verdict == "qualified":
-            pending[s] = {"stop": dec.stop, "r": dec.target_r, "max_bars": dec.max_bars, "signal": b.end}
-        elif dec.verdict == "reject" and dec.reason == "condition_failed":
-            basis = spec if "combine" not in spec else next(c["spec"] for c in spec["components"] if c["key"] == dec.component)
-            stop = d["bars"][i].l - basis["stop"].get("ticks", 1) * d["tick"]
-            r = _alone({"stop": stop, "r": basis["target_r"], "max_bars": basis["max_bars"]}, d["bars"], i, costs, last)
-            missed.append({"symbol": s, "at": b.end, "condition": dec.params["condition"], "id": dec.params["id"], "r": r})
-    if t_prev is not None:
-        curve.append((t_prev, round(equity(), 4)))
+    # Each step has one order of events for the whole portfolio: every open, then what happens inside the bars, then every close.
+    # A bar's high, low or close can therefore never change an order, a quantity or a fill that came before it in another symbol.
+    for t0, bars in sorted(steps.items()):
+        if t0 // 86400 != day_key:
+            day_key, day_start = t0 // 86400, equity()
+        price |= {s: b.o for s, _, b in bars if not b.missing}
+        for s, _, b in bars:                       # 1. opens, in symbol order
+            sig = pending.pop(s, None)
+            if not sig or b.missing:
+                continue
+            d, exposure = books[s], sum(p["qty"] * price[k] for k, p in open_pos.items())
+            peak = max(peak, equity())
+            qty, why, _ = size_order(policy, Book(equity(), peak, day_start, cash, exposure, frozenset(open_pos)), s, b.o, sig["stop"], d["lot"], costs)
+            entry = costs.buy(b.o)
+            if qty and entry > sig["stop"]:
+                fee = costs.fee(qty * entry)
+                cash -= qty * entry + fee
+                open_pos[s] = sig | {"qty": qty, "entry": entry, "raw": b.o, "fee": fee, "at": b.t, "held": 0, "target": entry + sig["r"] * (entry - sig["stop"])}
+            else:
+                counts["refused"] += 1
+                why = why if not qty else "risk.gap_through_stop"
+                refused[why] = refused.get(why, 0) + 1
+        for s, _, b in bars:                       # 2. exits inside the bars
+            if s not in open_pos:
+                continue
+            if b.missing:
+                if b.end not in last:
+                    continue
+                b = b._replace(o=price[s], h=price[s], l=price[s], c=price[s])   # nothing is held overnight: close at the last known price, as the live session does
+            p = open_pos[s]
+            p["held"] += 1
+            if x := exit_on(b, p["stop"], p["target"], p["held"], p["max_bars"], b.end in last, costs):
+                fee = costs.fee(p["qty"] * x[0])
+                cash += p["qty"] * x[0] - fee
+                net = p["qty"] * (x[0] - p["entry"]) - p["fee"] - fee
+                raw = {"target": x[0]}.get(x[1], x[0] / (1 - costs.slippage_bps / 1e4))
+                gross = p["qty"] * (raw - p["raw"])
+                trades.append(Trade(s, p["qty"], p["signal"], p["at"], b.end, p["entry"], p["stop"], p["target"], x[0], x[1], gross, gross - net, net, net / (p["qty"] * (p["entry"] - p["stop"]))))
+                del open_pos[s]
+        price |= {s: b.c for s, _, b in bars if not b.missing}
+        e = equity()
+        peak = max(peak, e)
+        curve.append((max(b.end for _, _, b in bars), round(e, 4)))
+        for s, i, b in bars:                       # 3. decisions, after every close
+            d = books[s]
+            while cptr[s] < len(d["ctx"]) and d["ctx"][cptr[s]].end <= b.t:
+                cptr[s] += 1
+            if b.end in last or s in open_pos:
+                continue
+            dec = evaluate(spec, d["bars"], d["ctx"][:cptr[s]], b.end, d["tick"], i)
+            if dec.verdict == "wait":
+                continue
+            counts[dec.verdict] += 1
+            if dec.verdict == "qualified":
+                pending[s] = {"stop": dec.stop, "r": dec.target_r, "max_bars": dec.max_bars, "signal": b.end}
+            elif dec.verdict == "reject" and dec.reason == "condition_failed":
+                basis = spec if "combine" not in spec else next(c["spec"] for c in spec["components"] if c["key"] == dec.component)
+                stop = d["bars"][i].l - basis["stop"].get("ticks", 1) * d["tick"]
+                r = _alone({"stop": stop, "r": basis["target_r"], "max_bars": basis["max_bars"]}, d["bars"], i, costs, last)
+                missed.append({"symbol": s, "at": b.end, "condition": dec.params["condition"], "id": dec.params["id"], "r": r})
     bench = _buy_hold(books, costs, start, cash0)
     m = metrics(trades, curve, cash0, bench, seed) | {"decisions": counts, "refused": refused, "missed": _missed(missed), "open_at_end": len(open_pos)}
     payload = {"metrics": m, "trades": [asdict(x) for x in trades], "equity": curve}

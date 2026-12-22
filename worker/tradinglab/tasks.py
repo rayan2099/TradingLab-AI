@@ -4,7 +4,7 @@ import io
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from . import connect, experiments, model, sessions
+from . import assignments, connect, experiments, model, sessions
 from .db import alert, exchange, insert, one, own, rows
 from .engine import dsl
 from .engine.bars import Bar, aggregate
@@ -82,7 +82,49 @@ def budget(c, o):
     return float(b["limit_usd"]) if b else 0.0
 
 
+def may_send(c, t, cp, m, est):
+    """Accounting around one paid request. Returns the next checkpoint, or None when the request may leave now.
+    Each stage is committed before the next, so a request that may have been billed is never repeated by itself."""
+    if m.simulated:
+        return None
+    asked = t["max_attempts"] != cp.get("allow", t["max_attempts"])   # the owner pressed retry since
+    clean = {k: v for k, v in cp.items() if k not in ("stopped", "reserved", "sent_attempt", "allow")}
+    if "stopped" in cp:
+        if not asked:
+            raise Blocked(cp["stopped"])
+        return clean
+    if "reserved" not in cp:
+        c.execute("select pg_advisory_xact_lock(hashtext(%s))", (str(t["owner_id"]),))
+        if spent(c, own(t)) + est > budget(c, own(t)):
+            raise Blocked("budget.exceeded")
+        insert(c, "cost_entries", **own(t), task_id=t["id"], kind="reserve", usd=est)
+        return cp | {"reserved": est}
+    if "sent_attempt" not in cp:
+        return cp | {"sent_attempt": t["attempts"], "allow": t["max_attempts"]}   # committed before the request leaves
+    if t["attempts"] != cp["sent_attempt"] or asked:
+        if not asked:
+            raise Blocked("model.unknown_result")   # an earlier try may have been billed; only the owner can repeat it
+        return clean   # its reserve stays counted, because that money may be gone
+    return None
+
+
+def send(c, t, cp, m, ask, redacted):
+    """Make the request, record it and its cost. Returns (reply or None, call row, reason to stop or None)."""
+    try:
+        reply, use = ask()
+        status, stop, billed = ("ok", None, True) if reply is not None else ("error:reply", "model.bad_reply", True)
+    except model.ModelUnavailable as e:
+        reply, use, status, stop, billed = None, {"in": None, "out": None, "usd": None}, f"error:{e}", "model.call_failed", e.billed
+    call = insert(c, "model_calls", **own(t), task_id=t["id"], provider=m.name, model=m.model, simulated=m.simulated, status=status, tokens_in=use["in"], tokens_out=use["out"], usd=use["usd"], request_redacted=redacted)
+    if not m.simulated and (use["usd"] is not None or not billed):
+        insert(c, "cost_entries", **own(t), task_id=t["id"], kind="release", usd=cp["reserved"])
+        if use["usd"] is not None:
+            insert(c, "cost_entries", **own(t), task_id=t["id"], kind="actual", usd=use["usd"])
+    return reply, call, stop
+
+
 def h_extract(c, t, cp):
+    """Reads the whole source, one request per step. A stop keeps the rules found so far and resumes at the same place."""
     m = model.for_owner(c, own(t))
     if not m:
         raise Blocked("model.not_connected")
@@ -90,49 +132,84 @@ def h_extract(c, t, cp):
     src = one(c, "select * from sources where id = %s", sv["source_id"])
     if src["rights"] == "unknown":
         raise Blocked("rights.unknown")
-    ps = [p | {"n": p["ordinal"]} for p in rows(c, "select * from passages where source_version_id = %s order by ordinal", sv["id"])]
-    sent, left = model.select_passages(ps, CONTEXT_LIMIT)
-    if not cp:
-        est = m.estimate(sum(len(p["body"]) for p in sent))
-        if not m.simulated:
-            c.execute("select pg_advisory_xact_lock(hashtext(%s))", (str(t["owner_id"]),))
-            if spent(c, own(t)) + est > budget(c, own(t)):
-                raise Blocked("budget.exceeded")
-            insert(c, "cost_entries", **own(t), task_id=t["id"], kind="reserve", usd=est)
-        return {"reserved": est}
-    if "sent_attempt" not in cp:
-        return cp | {"sent_attempt": t["attempts"]}   # committed before the request leaves
-    if t["attempts"] != cp["sent_attempt"] and not m.simulated:
-        raise Blocked("model.unknown_result")   # an earlier try may have been billed; only the owner can repeat it
-    try:
-        reply, use = m.complete(sent)
-        status = "ok"
-    except model.ModelUnavailable as e:
-        reply, use, status = {"rules": []}, {"in": None, "out": None, "usd": None}, f"error:{e}"
-    call = insert(c, "model_calls", **own(t), task_id=t["id"], provider=m.name, model=m.model, simulated=m.simulated, status=status, tokens_in=use["in"], tokens_out=use["out"], usd=use["usd"],
-                  request_redacted={"purpose": "rule_extraction", "passages": [str(p["id"]) for p in sent], "source_version_id": str(sv["id"]), "chars": sum(len(p["body"]) for p in sent)})
-    for p in sent:
-        insert(c, "model_passages", **own(t), model_call_id=call["id"], passage_id=p["id"], included=True, reason="sent")
-    for p in left:
-        insert(c, "model_passages", **own(t), model_call_id=call["id"], passage_id=p["id"], included=False, reason="context_limit")
-    if not m.simulated and use["usd"] is not None:
-        insert(c, "cost_entries", **own(t), task_id=t["id"], kind="release", usd=cp["reserved"])
-        insert(c, "cost_entries", **own(t), task_id=t["id"], kind="actual", usd=use["usd"])
-    made, refused = [], 0
-    by = {p["n"]: p for p in sent}
-    for r in (reply.get("rules") or [])[:5] if isinstance(reply, dict) else []:
-        p, q = by.get(r.get("passage")), r.get("quote")
+    ps = rows(c, "select * from passages where source_version_id = %s order by ordinal", sv["id"])
+    todo = model.batches(model.pieces(ps, CONTEXT_LIMIT), CONTEXT_LIMIT)
+    if not todo:
+        raise Refused("source.no_text")
+    cp = {"batch": 0, "items": [], "refused": 0, "known": 0, "last": None} | cp
+    before = one(c, "select quote from citations where knowledge_version_id = %s order by created_at limit 1", cp["last"]) if cp["last"] else None
+    part = todo[cp["batch"]]
+    chars = sum(len(p["body"]) for p in part)
+    if nxt := may_send(c, t, cp, m, m.estimate(chars)):
+        return nxt
+    ids = list(dict.fromkeys(p["id"] for p in part))
+    reply, call, stop = send(c, t, cp, m, lambda: m.complete(part, before["quote"] if before else None), {"purpose": "rule_extraction", "passages": [str(x) for x in ids], "source_version_id": str(sv["id"]), "chars": chars, "part": cp["batch"] + 1, "parts": len(todo)})
+    for x in ids:
+        insert(c, "model_passages", **own(t), model_call_id=call["id"], passage_id=x, included=True, reason="sent")
+    if stop:
+        return cp | {"stopped": stop}
+    made, refused, known = [], 0, 0
+    by = {p["n"]: p for p in part}
+
+    def place(x):
+        """(start, end, exact words) of a quote in the source, or None when the source does not contain it there."""
+        n, q = (x.get("passage"), x.get("quote")) if isinstance(x, dict) else (None, None)
+        p = by.get(n) if isinstance(n, int) else None
         if not p or not isinstance(q, str) or not q.strip() or q not in p["body"]:
+            return None
+        at = p["off"] + p["body"].index(q)
+        return at, at + len(q), q
+
+    def cite(version, at):
+        insert(c, "citations", **own(t), knowledge_version_id=version, source_version_id=sv["id"], start_off=at[0], end_off=at[1], quote=at[2])
+
+    def listed(k, r=reply):
+        return r[k] if isinstance(r, dict) and isinstance(r.get(k), list) else []
+    who = {"author_kind": "simulator" if m.simulated else "agent", "author_label": f"{m.name}/{m.model}"}
+    last = cp["last"]
+    more = [x for x in map(place, listed("continued")) if x]
+    refused += len(listed("continued")) - len(more)
+    if more and last:   # an exception on the far side of a cut joins its rule as a new version; history keeps the first one
+        old = one(c, "select * from knowledge_versions v where item_id = (select item_id from knowledge_versions where id = %s) order by version desc limit 1", last)
+        words = " ".join(x[2] for x in more)
+        if words not in (old["content"].get("exceptions") or ""):
+            new = insert(c, "knowledge_versions", **own(t), item_id=old["item_id"], version=old["version"] + 1, content=old["content"] | {"exceptions": ((old["content"].get("exceptions") or "") + " " + words).strip()}, **who)
+            for x in rows(c, "select start_off, end_off, quote from citations where knowledge_version_id = %s and source_version_id = %s", old["id"], sv["id"]):
+                cite(new["id"], (x["start_off"], x["end_off"], x["quote"]))
+            for x in more:
+                cite(new["id"], x)
+            last = str(new["id"])
+    found = listed("rules")
+    for r in found if m.simulated else found[:model.MAX_RULES]:
+        at = place(r)
+        if not at:
             refused += 1   # a quote that is not in the source never becomes a rule
             continue
-        at = p["start_off"] + p["body"].index(q)
+        if old := one(c, """select v.id from citations x join knowledge_versions v on v.id = x.knowledge_version_id where x.source_version_id = %s and x.start_off = %s and x.end_off = %s
+            and v.author_label = %s order by v.version desc limit 1""", sv["id"], at[0], at[1], who["author_label"]):
+            known += 1   # already proposed from these words, whatever the review said
+            last = str(old["id"])
+            continue
         text = {k: str(r.get(k) or "")[:2000] for k in ("interpretation", "conditions", "exceptions", "needs_clarification")}
-        item = insert(c, "knowledge_items", **own(t), kind="rule", title_ar=str(r.get("title_ar") or q)[:200], title_en=str(r.get("title_en") or q)[:200], category="entry")
-        v = insert(c, "knowledge_versions", **own(t), item_id=item["id"], version=1, content=text, author_kind="simulator" if m.simulated else "agent", author_label=f"{m.name}/{m.model}")
-        insert(c, "citations", **own(t), knowledge_version_id=v["id"], source_version_id=sv["id"], start_off=at, end_off=at + len(q), quote=q)
+        item = insert(c, "knowledge_items", **own(t), kind="rule", title_ar=str(r.get("title_ar") or at[2])[:200], title_en=str(r.get("title_en") or at[2])[:200], category="entry")
+        v = insert(c, "knowledge_versions", **own(t), item_id=item["id"], version=1, content=text, **who)
+        cite(v["id"], at)
+        for x in listed("exception_quotes", r):
+            if y := place(x):
+                cite(v["id"], y)
+            else:
+                refused += 1
         made.append(str(item["id"]))
-    log(c, t, "extracted", rules=len(made), refused=refused, sent=len(sent), left_out=len(left))
-    return "done", {"items": made, "refused_quotes": refused, "passages_sent": len(sent), "passages_left_out": len(left), "simulated": m.simulated, "status": status}
+        last = str(v["id"])
+    b = cp["batch"] + 1
+    left = len({p["id"] for x in todo[b:] for p in x})
+    log(c, t, "extracted", rules=len(made), refused=refused, sent=len(ids), left_out=left)
+    cp = {"batch": b, "items": cp["items"] + made, "refused": cp["refused"] + refused, "known": cp["known"] + known, "last": last}
+    out = {"items": cp["items"], "refused_quotes": cp["refused"], "known_rules": cp["known"], "passages_sent": len(ps) - left, "passages_left_out": left, "simulated": m.simulated, "complete": b == len(todo)}
+    if b < len(todo):   # what is done so far stays visible, marked as partial, if the work stops here
+        c.execute("update tasks set progress = %s, output = %s::jsonb where id = %s", (b / len(todo), json.dumps(out), t["id"]))
+        return cp
+    return "done", out
 
 
 def h_case(c, t, cp):
@@ -273,9 +350,55 @@ def h_discover(c, t, cp):
 
 
 def h_assignment(c, t, cp):
-    if not model.for_owner(c, own(t)):
-        raise Blocked("model.not_connected")
-    raise Blocked("assignment.choose_tool")   # free text is stored; it never selects tools or permissions by itself
+    """Understand the text, then run the named jobs one after another as ordinary tasks and report on them."""
+    if "steps" in cp and not cp.get("ask"):
+        return _follow(c, t, cp)
+    asked = t["max_attempts"] != cp.get("seen", t["max_attempts"])   # the owner pressed retry since
+    if "steps" in cp:   # a model read this text, so the owner confirms the reading before anything starts
+        if not asked:
+            raise Blocked("assignment.confirm")
+        return {k: v for k, v in cp.items() if k != "ask"}
+    if "stop" in cp and "reading" not in cp and not asked:
+        raise (Refused if cp["stop"] in ("assignment.no_real_orders", "assignment.owner_only") else Blocked)(cp["stop"])
+    text, now = str(t["input"].get("text") or ""), datetime.now(UTC)
+    if "reading" not in cp:
+        got = assignments.read(c, t, text, now) | {"seen": t["max_attempts"]}
+        if got.get("stop") != "assignment.unclear" or t["space"] == "sandbox":
+            return got   # stored first, so the page shows what was and was not understood
+        return got | {"reading": True}
+    m = model.for_owner(c, own(t))
+    if not m:
+        raise Blocked("model.not_connected")   # free wording needs a model; the listed wordings do not
+    paid = cp["reading"] if isinstance(cp["reading"], dict) else {}
+    if nxt := may_send(c, t, paid, m, m.estimate(len(text) + len(model.READER))):
+        return cp | {"reading": nxt}
+    reply, _, stop = send(c, t, paid, m, lambda: m.commands(text), {"purpose": "assignment", "chars": len(text)})
+    if stop:
+        return cp | {"reading": paid | {"stopped": stop}}
+    lines = reply.get("commands")
+    lines = "\n".join(x for x in lines if isinstance(x, str)) if isinstance(lines, list) else ""
+    got = assignments.read(c, t, lines, now)
+    return got | {"seen": t["max_attempts"]} | ({"ask": True} if "steps" in got else {})
+
+
+def _follow(c, t, cp):
+    done = 0
+    for i, s in enumerate(cp["steps"]):
+        key = f"step:{t['id']}:{i}"
+        x = one(c, "select id, status from tasks where owner_id = %s and space = %s and idempotency_key = %s", t["owner_id"], t["space"], key)
+        if not x:
+            x = insert(c, "tasks", **own(t), kind=s["kind"], input=s["input"], idempotency_key=key)
+            log(c, t, "step_started", kind=s["kind"], about=s["about"])
+            return cp | {"steps": [y | {"task_id": str(x["id"])} if y is s else y for y in cp["steps"]], "wait": 2}
+        if x["status"] == "blocked":
+            raise Blocked("assignment.step_blocked")
+        if x["status"] in ("failed", "cancelled"):
+            raise Refused("assignment.step_failed")
+        if x["status"] != "done":
+            return cp | {"wait": 2}
+        done += 1
+        c.execute("update tasks set progress = %s where id = %s", (done / len(cp["steps"]), t["id"]))
+    return "done", {"steps_done": done}
 
 
 HANDLERS = {"sandbox.seed": h_seed, "connection.test": h_connection, "connection.sign_in": h_sign_in, "connection.signed_in": h_signed_in, "connection.forget": h_forget, "rule.extract": h_extract, "case.decide": h_case, "case.retest": h_case, "candles.import": h_import, "session.start": h_session, "case.build": h_case_build,
@@ -317,7 +440,8 @@ def run_one(c, worker: str, now: datetime | None = None) -> str | None:
             if isinstance(out, tuple):
                 _finish(c, t, "done", output=out[1])
             else:
-                c.execute("update tasks set checkpoint = %s::jsonb, status = 'queued', lease_until = null, updated_at = now() where id = %s", (json.dumps(out), t["id"]))
+                wait = timedelta(seconds=out.pop("wait", 0))   # a task that waits for another one lets the queue move on
+                c.execute("update tasks set checkpoint = %s::jsonb, status = 'queued', lease_until = null, run_after = greatest(run_after, %s), updated_at = now() where id = %s", (json.dumps(out), now + wait if wait else t["run_after"], t["id"]))
     except Blocked as e:
         with c.transaction():
             c.execute("update tasks set status = 'blocked', block_code = %s, lease_until = null, updated_at = now() where id = %s", (e.code, t["id"]))

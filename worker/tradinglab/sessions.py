@@ -1,7 +1,11 @@
 """Market sessions: preparation, monitoring, decisions, paper positions and review.
 
 A session is a durable row. Every 15-minute step runs in one transaction that stores data, decisions and
-the checkpoint together, so a crash or a closed browser loses nothing and a restart repeats nothing."""
+the checkpoint together, so a crash or a closed browser loses nothing and a restart repeats nothing.
+
+Two clocks run in a session. `e` is market time: the end of the bar being judged, moved forward once per bar.
+`t` is receipt time: e plus the delay of the source in use. A decision uses bars up to e, is recorded at t,
+and can only be filled at the open of a bar that begins at or after t."""
 from datetime import UTC, date, datetime, timedelta
 
 from . import connect
@@ -16,6 +20,7 @@ GRACE = 60            # seconds a live bar may take to arrive before the step ru
 LATE_AFTER = 1200     # a live step older than this is recorded as missed, never decided afterwards
 HISTORY_DAYS = 3
 CONTEXT_DAYS = 12
+PATIENCE = 600        # seconds a live step waits for a bar that no source has delivered, before calling it a gap
 MAX_REPLAY_JUMP = 5   # wall seconds a replay may advance after a pause or restart
 
 
@@ -31,6 +36,7 @@ def start(c, o: dict, ex_id: str, day: date, mode: str, speed: float = 300, now:
 
 def advance_all(c, now: datetime, max_steps: int = 4) -> int:
     done = 0
+    release_orders(c, now)
     for r in rows(c, "select id from session_runs where status = 'running' order by wall_at"):
         try:
             done += advance(c, r["id"], now, max_steps)
@@ -39,6 +45,16 @@ def advance_all(c, now: datetime, max_steps: int = 4) -> int:
                 run = one(c, "update session_runs set status = 'failed', checkpoint = checkpoint || jsonb_build_object('error', %s::text) where id = %s returning *", type(e).__name__, r["id"])
                 alert(c, own(run), "critical", "session_failed", f"session-failed:{run['id']}", run["mode"], {"exchange": run["exchange_id"], "error": type(e).__name__}, f"sessions/{run['id']}")
     return done
+
+
+def release_orders(c, now):
+    """A cancelled or failed session never fills its waiting orders, so they must not hold the instrument either."""
+    for o in rows(c, """select o.id, o.opportunity_id, o.owner_id, o.space from orders o join opportunities q on q.id = o.opportunity_id join session_runs r on r.id = q.run_id
+            where o.status = 'pending' and r.status in ('cancelled', 'failed')"""):
+        with c.transaction():
+            if c.execute("update orders set status = 'cancelled', filled_at = %s where id = %s and status = 'pending'", (now, o["id"])).rowcount:
+                c.execute("update opportunities set state = 'expired', reason = 'session_over', next_action = 'none', updated_at = %s where id = %s", (now, o["opportunity_id"]))
+                insert(c, "opportunity_events", **own(o), opportunity_id=o["opportunity_id"], state="expired", reason="session_over", at=now)
 
 
 def advance(c, run_id, now: datetime, max_steps: int = 4) -> int:
@@ -55,11 +71,12 @@ def advance(c, run_id, now: datetime, max_steps: int = 4) -> int:
                 target = run["clock"] + timedelta(seconds=min(MAX_REPLAY_JUMP, max(0, (now - run["wall_at"]).total_seconds())) * float(run["speed"]))
             S = Session(c, run, now)
             nxt = S.next_time()
-            if nxt > target:
+            if nxt > target or run["mode"] == "monitor" and S.cp.get("hold_until", 0) > now.timestamp():
                 if run["mode"] == "replay" and steps == 0:
                     pass  # clock keeps its value; time accumulates from wall_at
                 return steps
-            S.step(nxt)
+            if S.step(nxt) == "hold":
+                return steps   # the bar is not here yet: the cursor stays on it
             # for a replay, wall_at moves by exactly the time this step was worth
             wall = now
             if run["mode"] == "replay":
@@ -67,6 +84,12 @@ def advance(c, run_id, now: datetime, max_steps: int = 4) -> int:
             c.execute("update session_runs set clock = %s, wall_at = %s where id = %s", (nxt, wall, run["id"]))
         steps += 1
     return steps
+
+
+# Open positions this session looks after: its own, and those left by an ended session of the same kind.
+MINE = """from positions p join accounts a on a.id = p.account_id join strategy_versions v on v.id = p.strategy_version_id
+    join opportunities q on q.id = p.opportunity_id join session_runs r on r.id = q.run_id where p.owner_id = %s and p.space = %s and p.instrument_id = %s and p.closed_at is null
+    and (r.id = %s or (r.mode = %s and r.status not in ('running', 'paused')))"""
 
 
 class Session:
@@ -87,8 +110,16 @@ class Session:
             return r["clock"]
         if r["phase"] == "preopen":
             return r["opens_at"]
-        done = self.cp.get("last_step", int(r["opens_at"].timestamp()))
-        return utc(min(done + STEP, int(r["closes_at"].timestamp())))
+        return max(utc(self.next_bar() + self.delay()), r["clock"])
+
+    def next_bar(self) -> int:
+        """End of the next bar to judge. Kept in the checkpoint, so every bar is judged once, in order."""
+        return min(self.cp.get("last_step", int(self.run["opens_at"].timestamp())) + STEP, int(self.run["closes_at"].timestamp()))
+
+    def delay(self) -> int:
+        """Delay of the source in use. One cut-off applies to every source, so a faster one never shows a later bar."""
+        up = [cid for cid in self.feeds() if self.usable(cid) and str(cid) not in self.cp.get("down", {})]
+        return next((connect.delay_of(self.conns[cid]) for cid in [*up, *self.feeds()] if cid in self.conns), 0)
 
     def step(self, t: datetime):
         phase = self.run["phase"]
@@ -99,8 +130,11 @@ class Session:
             self.check_ready(t)
             self.phase("open")
         elif phase == "open":
-            self.trade_step(t)
-            if t >= self.run["closes_at"]:
+            e = self.next_bar()
+            if self.trade_step(t, e) == "hold":
+                self.save()
+                return "hold"
+            if e >= int(self.run["closes_at"].timestamp()):
                 self.phase("review")
             self.save()
         elif phase == "review":
@@ -170,7 +204,7 @@ class Session:
         cur = self.c.execute("""insert into candles (owner_id, space, instrument_id, connection_id, tf, open_ts, close_ts, arrived_at, o, h, l, c, v, delayed)
             values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict do nothing""",
             (self.o["owner_id"], self.o["space"], iid, cid, tf, utc(b.t), utc(b.end), utc(arrived), b.o, b.h, b.l, b.c, b.v, arrived - b.end > 60))
-        if cur.rowcount and arrived - b.end > 60:
+        if cur.rowcount and arrived - b.end > 60 + (connect.delay_of(self.conns[cid]) if cid in self.conns else 0):   # later than this source usually is
             self.incident("late", f"late:{cid}:{iid}:{b.t // 3600}", t, iid, cid, {"minutes": round((arrived - b.end) / 60)})
         return cur.rowcount
 
@@ -185,13 +219,13 @@ class Session:
         if since:
             self.c.execute("update incidents set resolved_at = %s where owner_id = %s and space = %s and dedupe_key = %s", (t, self.o["owner_id"], self.o["space"], f"{self.run['id']}:outage:{cid}:{since}"))
 
-    def series(self, iid, t: datetime, log=True) -> list[Bar]:
-        """15-minute bars known at t, merged from the approved sources, holes included."""
+    def series(self, iid, t: datetime, log=True, e: int | None = None) -> list[Bar]:
+        """15-minute bars that closed by e and had been received by t, merged from the approved sources, holes included."""
         days = [*self.ex.previous_sessions(self.run["session_date"], HISTORY_DAYS), self.run["session_date"]]
-        ts = int(t.timestamp())
+        ts = int(t.timestamp()) if e is None else e
         first = self.ex.grid(days[0], 300)[0][0]
         data = {cid: {} for cid in self.feeds()}
-        for r in rows(self.c, "select connection_id, open_ts, close_ts, o, h, l, c, v from candles where instrument_id = %s and tf = '5m' and open_ts >= %s and close_ts <= %s and (arrived_at <= %s)", iid, utc(first), t, t):
+        for r in rows(self.c, "select connection_id, open_ts, close_ts, o, h, l, c, v from candles where instrument_id = %s and tf = '5m' and open_ts >= %s and close_ts <= %s and (arrived_at <= %s)", iid, utc(first), utc(ts), t):
             if r["connection_id"] in data:
                 a = int(r["open_ts"].timestamp())
                 data[r["connection_id"]][a] = Bar(a, int(r["close_ts"].timestamp()), *(float(r[k]) if r[k] is not None else None for k in "ohlcv"))
@@ -208,9 +242,9 @@ class Session:
             out += aggregate(merged, [s for s in self.ex.grid(d, STEP) if s[1] <= ts])
         return out
 
-    def context(self, iid, t: datetime) -> list[Bar]:
+    def context(self, iid, t: datetime, e: int | None = None) -> list[Bar]:
         by_day = {}
-        for r in rows(self.c, "select * from candles where instrument_id = %s and tf = '1d' and close_ts <= %s and arrived_at <= %s order by open_ts", iid, t, t):
+        for r in rows(self.c, "select * from candles where instrument_id = %s and tf = '1d' and close_ts <= %s and arrived_at <= %s order by open_ts", iid, t if e is None else utc(e), t):
             if r["connection_id"] in self.feeds() and (r["connection_id"] == self.route["primary_id"] or r["open_ts"] not in by_day):
                 by_day[r["open_ts"]] = Bar(int(r["open_ts"].timestamp()), int(r["close_ts"].timestamp()), *(float(r[k]) if r[k] is not None else None for k in "ohlcv"))
         return [by_day[k] for k in sorted(by_day)]
@@ -272,50 +306,65 @@ class Session:
             self.c.execute("update watch_items set state = 'pending', reason = 'no_connection', updated_at = %s where run_id = %s and state = 'ready'", (t, self.run["id"]))
         self.save()
 
-    def trade_step(self, t):
-        self.cp["last_step"] = int(t.timestamp())
+    def trade_step(self, t, e):
+        """Judge the bar that ended at e, now that it is in hand at t."""
+        if self.route:
+            self.ingest(t)
+        late = self.run["mode"] == "monitor" and (self.now - t).total_seconds() > LATE_AFTER
+        up = any(self.usable(cid) and str(cid) not in self.cp.get("down", {}) for cid in self.feeds())
+        series = {iid: b for iid in self.instruments if (b := self.series(iid, t, e=e)) and b[-1].end == e} if self.route else {}
+        if self.run["mode"] == "monitor" and up and series and all(b[-1].missing for b in series.values()) and (self.now - t).total_seconds() < PATIENCE:
+            self.cp["hold_until"] = int(self.now.timestamp()) + 60
+            return "hold"
+        self.cp.pop("hold_until", None)
+        self.cp["last_step"] = e
         self.cp["steps"] = self.cp.get("steps", 0) + 1
         if not self.route:
-            return
-        self.ingest(t)
-        late = self.run["mode"] == "monitor" and (self.now - t).total_seconds() > LATE_AFTER
+            return None
         if late:
             self.cp["missed_steps"] = self.cp.get("missed_steps", 0) + 1
         act, shadow = self.versions()
-        last = t >= self.run["closes_at"]
+        last = e >= int(self.run["closes_at"].timestamp())
         # a connector coming back makes waiting items ready again
-        if any(self.usable(cid) and str(cid) not in self.cp.get("down", {}) for cid in self.feeds()):
+        if up:
             self.c.execute("update watch_items set state = 'ready', reason = 'context_ok', updated_at = %s where run_id = %s and reason = 'no_connection'", (t, self.run["id"]))
         ready = {w["instrument_id"]: w for w in rows(self.c, "select * from watch_items where run_id = %s", self.run["id"])}
-        for iid in self.instruments:
-            bars = self.series(iid, t)
-            if not bars or bars[-1].end != int(t.timestamp()):
+        # all opens happen together, before anything inside the bars; decisions come after every bar has closed
+        for iid, bars in series.items():
+            if not bars[-1].missing:
+                self.c.execute(f"update positions set last_price = %s where id in (select p.id {MINE})", (bars[-1].o, *self.mine(iid)))
+        for iid, bars in series.items():
+            self.fill(iid, bars, t)
+        for iid, bars in series.items():
+            self.settle(iid, bars, t, last)
+        if last or late:
+            return None
+        for iid, bars in series.items():
+            if iid not in ready:
                 continue
-            self.manage(iid, bars, t, last)
-            if last or late or iid not in ready:
-                continue
-            ctx = self.context(iid, t)
+            ctx = self.context(iid, t, e)
             if act and ready[iid]["state"] == "ready":
-                self.decide(act, iid, bars, ctx, t)
+                self.decide(act, iid, bars, ctx, t, e)
             for v in shadow:
-                d = dsl.evaluate(v["spec"], bars, ctx, int(t.timestamp()), float(self.instruments[iid]["tick"]))
+                d = dsl.evaluate(v["spec"], bars, ctx, e, float(self.instruments[iid]["tick"]))
                 if d.verdict in ("qualified", "reject"):
-                    self.record(v, iid, bars, ctx, d, t, "shadow")
+                    self.record(v, iid, bars, ctx, d, t, e, "shadow")
+        return None
 
     # ---------------------------------------------------------- decisions
-    def record(self, v, iid, bars, ctx, d, t, track, opp=None):
+    def record(self, v, iid, bars, ctx, d, t, e, track, opp=None):
         cites = rows(self.c, """select p.id from strategy_rules sr join citations ci on ci.knowledge_version_id = sr.knowledge_version_id
             join passages p on p.source_version_id = ci.source_version_id and p.start_off <= ci.start_off and p.end_off >= ci.end_off where sr.strategy_version_id = %s""", v["id"])
-        return insert(self.c, "decisions", **self.o, track=track, opportunity_id=opp, run_id=self.run["id"], instrument_id=iid, strategy_version_id=v["id"], cutoff=t, verdict=d.verdict, reason=d.reason, params=d.params | d.extra,
-                      evidence=d.evidence, passages=[x["id"] for x in cites], inputs_hash=dsl.inputs_hash(v["spec"], bars, ctx, int(t.timestamp())), engine_version=dsl.ENGINE_VERSION)
+        return insert(self.c, "decisions", **self.o, track=track, opportunity_id=opp, run_id=self.run["id"], instrument_id=iid, strategy_version_id=v["id"], cutoff=utc(e), decided_at=t, verdict=d.verdict, reason=d.reason, params=d.params | d.extra,
+                      evidence=d.evidence, passages=[x["id"] for x in cites], inputs_hash=dsl.inputs_hash(v["spec"], bars, ctx, e), engine_version=dsl.ENGINE_VERSION)
 
     def move(self, opp, state, reason, t, next_action, params=None):
         self.c.execute("update opportunities set state = %s, reason = %s, params = %s::jsonb, next_action = %s, updated_at = %s where id = %s", (state, reason, _j(params), next_action, t, opp["id"]))
         insert(self.c, "opportunity_events", **self.o, opportunity_id=opp["id"], state=state, reason=reason, params=params or {}, at=t)
 
-    def decide(self, v, iid, bars, ctx, t):
+    def decide(self, v, iid, bars, ctx, t, e):
         ins = self.instruments[iid]
-        d = dsl.evaluate(v["spec"], bars, ctx, int(t.timestamp()), float(ins["tick"]))
+        d = dsl.evaluate(v["spec"], bars, ctx, e, float(ins["tick"]))
         opp = one(self.c, "select * from opportunities where run_id = %s and instrument_id = %s and strategy_version_id = %s and state = 'investigating' order by created_at desc limit 1", self.run["id"], iid, v["id"])
         busy = one(self.c, "select 1 from opportunities where run_id = %s and instrument_id = %s and state in ('qualified', 'in_position')", self.run["id"], iid)
         if busy:
@@ -324,7 +373,7 @@ class Session:
             near = self.near(d)
             if opp and (t - opp["signal_at"]).total_seconds() > 4 * STEP:
                 self.move(opp, "expired", "trigger_not_met", t, "none", d.params)
-                self.record(v, iid, bars, ctx, d, t, "active", opp["id"])
+                self.record(v, iid, bars, ctx, d, t, e, "active", opp["id"])
             elif near and not opp and not self.recent(iid, v, ("investigating", "expired"), t):
                 self.open(v, iid, "investigating", "near_trigger", near, t, "wait_for_trigger")
             return
@@ -334,13 +383,13 @@ class Session:
             opp = self.open(v, iid, "investigating", "trigger_fired" if d.verdict != "abstain" else d.reason, {}, t, "check_conditions")
             if not opp:
                 return
-        dec = self.record(v, iid, bars, ctx, d, t, "active", opp["id"])
+        dec = self.record(v, iid, bars, ctx, d, t, e, "active", opp["id"])
         if d.verdict != "qualified":
             self.move(opp, "rejected" if d.verdict == "reject" else "abstained", d.reason, t, "none", d.params)
             return
         self.move(opp, "qualified", d.reason, t, "risk_check", d.params)
         alert(self.c, self.o, "info", "opportunity_qualified", f"qualified:{opp['id']}", self.run["mode"], {"symbol": ins["symbol"], "exchange": self.ex.id}, f"opportunities/{opp['id']}")
-        self.submit(opp, dec, v, d, bars[-1], t)
+        self.submit(opp, dec, v, d, bars[-1], t, e)
 
     def near(self, d):
         e = next((x for x in d.evidence if x["role"] == "trigger" and x["type"] == "close_above_prior_high" and x["state"] == "unmet"), None)
@@ -367,7 +416,8 @@ class Session:
     def account(self):
         return one(self.c, "select * from accounts where owner_id = %s and space = %s and exchange_id = %s", self.o["owner_id"], self.o["space"], self.ex.id)
 
-    def book(self, acc) -> Book:
+    def book(self, acc, filling=None) -> Book:
+        """The account now. Money promised to waiting orders, other than the one being filled, is already taken."""
         led = rows(self.c, "select kind, amount, at from ledger where account_id = %s order by at, created_at", acc["id"])
         cash = sum(float(x["amount"]) for x in led)
         pos = rows(self.c, "select instrument_id, qty, entry, last_price from positions where account_id = %s and closed_at is null", acc["id"])
@@ -380,56 +430,81 @@ class Session:
             peak = max(peak, run_eq)
         day_start = flows + sum(float(x["net"]) for x in closed if x["closed_at"] < self.run["opens_at"])
         # an instrument with a pending buy counts as open, so exposure is never taken twice
-        pend = rows(self.c, "select instrument_id from orders where account_id = %s and status = 'pending' and side = 'buy'", acc["id"])
-        return Book(cash + exposure, max(peak, cash + exposure), day_start, cash, exposure, frozenset(p["instrument_id"] for p in [*pos, *pend]))
+        pend = rows(self.c, "select instrument_id, qty * coalesce(ref_price, stop) held from orders where account_id = %s and status = 'pending' and side = 'buy' and id is distinct from %s", acc["id"], filling)
+        held = sum(float(p["held"]) for p in pend)
+        return Book(cash + exposure, max(peak, cash + exposure), day_start, cash - held, exposure + held, frozenset(p["instrument_id"] for p in [*pos, *pend]))
 
-    def submit(self, opp, dec, v, d, bar, t):
+    def stopped(self) -> str | None:
+        """Stops that hold for every order, when it is placed and again when it would be filled."""
+        if None in self.kills:
+            return "risk.kill_switch"
+        wallet = one(self.c, """select x.status from role_defaults r join connections x on x.id = r.connection_id where r.owner_id = %s and r.space = %s and r.role = 'paper'
+            and coalesce(r.exchange_id, %s) = %s order by r.exchange_id is null limit 1""", self.o["owner_id"], self.o["space"], self.ex.id, self.ex.id)
+        return "risk.wallet_stopped" if wallet and wallet["status"] != "connected" else None
+
+    def submit(self, opp, dec, v, d, bar, t, e):
         def refuse(why, params=None):
             self.move(opp, "qualified", why, t, "blocked_by_risk", params)
             alert(self.c, self.o, "warning", "order_refused", f"refused:{opp['id']}", self.run["mode"], {"symbol": self.instruments[opp["instrument_id"]]["symbol"], "reason": why}, f"opportunities/{opp['id']}")
-        if None in self.kills:
-            return refuse("risk.kill_switch")
+        if t >= self.run["closes_at"]:
+            return refuse("risk.market_closed")   # a delayed bar can arrive when no later open is left to fill at
         acc, pol = self.account(), self.policy()
         if not acc:
             return refuse("risk.no_account")
-        wallet = one(self.c, """select x.status from role_defaults r join connections x on x.id = r.connection_id where r.owner_id = %s and r.space = %s and r.role = 'paper'
-            and coalesce(r.exchange_id, %s) = %s order by r.exchange_id is null limit 1""", self.o["owner_id"], self.o["space"], self.ex.id, self.ex.id)
-        if wallet and wallet["status"] != "connected":
-            return refuse("risk.wallet_stopped")
+        if why := self.stopped():
+            return refuse(why)
         if err := policy_error(pol):
             return refuse(err)
-        age = (self.now - t).total_seconds() / 60 if self.run["mode"] == "monitor" else 0
+        age = ((self.now if self.run["mode"] == "monitor" else t).timestamp() - e) / 60   # age of the prices, delay included
         costs = Costs(**acc["costs"])
         qty, why, params = size_order(pol, self.book(acc), opp["instrument_id"], bar.c, d.stop, float(self.instruments[opp["instrument_id"]]["lot"]), costs, age)
         if not qty:
             return refuse(why, params)
         insert(self.c, "orders", "on conflict (owner_id, space, idempotency_key) do nothing", **self.o, account_id=acc["id"], opportunity_id=opp["id"], instrument_id=opp["instrument_id"], side="buy", qty=qty, reason="signal", stop=d.stop,
-               target=d.target_r, requested_at=t, idempotency_key=f"buy:{opp['id']}")
+               target=d.target_r, ref_price=bar.c, requested_at=t, idempotency_key=f"buy:{opp['id']}")
         self.move(opp, "qualified", "order_pending", t, "fill_next_bar", {"qty": qty, "stop": d.stop, **params})
 
     def manage(self, iid, bars, t, last):
-        """Fill the pending order at this bar's open, then apply exit rules to the open position."""
+        self.fill(iid, bars, t)
+        self.settle(iid, bars, t, last)
+
+    def fill(self, iid, bars, t):
+        """Fill the waiting order at this bar's open, if the bar began after the order was placed."""
         b = bars[-1]
         order = one(self.c, "select o.*, p.costs from orders o join accounts p on p.id = o.account_id join opportunities q on q.id = o.opportunity_id where q.run_id = %s and o.instrument_id = %s and o.side = 'buy' and o.status = 'pending'", self.run["id"], iid)
-        if order:
-            opp = one(self.c, "select * from opportunities where id = %s", order["opportunity_id"])
-            entry = Costs(**order["costs"]).buy(b.o) if not b.missing else None
-            if b.missing or None in self.kills or entry <= float(order["stop"]):
-                why = "data.bars" if b.missing else "risk.kill_switch" if None in self.kills else "risk.gap_through_stop"
-                self.c.execute("update orders set status = 'cancelled', filled_at = %s where id = %s", (t, order["id"]))
-                self.move(opp, "expired", why, t, "none")
+        if not order or b.t < order["requested_at"].timestamp():
+            return
+        opp = one(self.c, "select * from opportunities where id = %s", order["opportunity_id"])
+        costs, stop, asked, qty = Costs(**order["costs"]), float(order["stop"]), float(order["qty"]), 0.0
+        if b.missing:
+            why = "data.bars"
+        elif not (why := self.stopped()):
+            if costs.buy(b.o) <= stop:
+                why = "risk.gap_through_stop"
             else:
-                costs, qty, stop = Costs(**order["costs"]), float(order["qty"]), float(order["stop"])
-                cash = float(one(self.c, "select sum(amount) s from ledger where account_id = %s", order["account_id"])["s"])
-                lot = float(self.instruments[iid]["lot"])
-                qty = min(qty, int(cash / (entry * (1 + costs.fee_bps / 1e4)) / lot) * lot)   # an opening gap cannot overdraw the account
-                fee, target = costs.fee(qty * entry), entry + float(order["target"]) * (entry - stop)
-                at = utc(b.t)
-                self.c.execute("update orders set status = 'filled', qty = %s, filled_at = %s, price = %s, fee = %s, slippage = %s, target = %s where id = %s", (qty, at, entry, fee, (entry - b.o) * qty, target, order["id"]))
-                pos = insert(self.c, "positions", **self.o, account_id=order["account_id"], instrument_id=iid, opportunity_id=opp["id"], strategy_version_id=opp["strategy_version_id"], qty=qty, entry=entry, stop=stop, target=target, last_price=b.o, opened_at=at, fees=fee, updated_at=t)
-                self.book_cash(order["account_id"], order["id"], at, [("buy", -qty * entry), ("fee", -fee)], f"buy:{pos['id']}")
-                self.move(opp, "in_position", "filled", t, "manage_position", {"price": round(entry, 4), "qty": qty})
-        pos = one(self.c, "select p.*, a.costs, v.spec from positions p join accounts a on a.id = p.account_id join strategy_versions v on v.id = p.strategy_version_id where p.owner_id = %s and p.space = %s and p.instrument_id = %s and p.closed_at is null", self.o["owner_id"], self.o["space"], iid)
+                # the open can be far from the close the order was sized on: every limit applies again, and can only shrink it
+                allowed, why, _ = size_order(self.policy(), self.book({"id": order["account_id"]}, order["id"]), iid, b.o, stop, float(self.instruments[iid]["lot"]), costs)
+                qty = min(asked, allowed)
+        at = utc(b.t)
+        if not qty:
+            self.c.execute("update orders set status = 'cancelled', filled_at = %s, reason = %s where id = %s", (at, why, order["id"]))
+            self.move(opp, "expired", why, t, "none")
+            return
+        entry = costs.buy(b.o)
+        fee, target = costs.fee(qty * entry), entry + float(order["target"]) * (entry - stop)
+        self.c.execute("update orders set status = 'filled', qty = %s, filled_at = %s, price = %s, fee = %s, slippage = %s, target = %s where id = %s", (qty, at, entry, fee, (entry - b.o) * qty, target, order["id"]))
+        pos = insert(self.c, "positions", **self.o, account_id=order["account_id"], instrument_id=iid, opportunity_id=opp["id"], strategy_version_id=opp["strategy_version_id"], qty=qty, entry=entry, stop=stop, target=target, last_price=b.o, opened_at=at, fees=fee, updated_at=t)
+        self.book_cash(order["account_id"], order["id"], at, [("buy", -qty * entry), ("fee", -fee)], f"buy:{pos['id']}")
+        self.move(opp, "in_position", "filled" if qty == asked else "filled_reduced", t, "manage_position", {"price": round(entry, 4), "qty": qty} | ({} if qty == asked else {"asked": asked}))
+
+    def mine(self, iid):
+        return self.o["owner_id"], self.o["space"], iid, self.run["id"], self.run["mode"]
+
+    def settle(self, iid, bars, t, last):
+        """Apply the exit rules to the open position. Stops and targets are resting orders, so they fill at market time."""
+        b = bars[-1]
+        at = utc(b.end)
+        pos = one(self.c, f"select p.*, a.costs, v.spec {MINE}", *self.mine(iid))
         if not pos:
             return
         if b.missing:
@@ -448,9 +523,9 @@ class Session:
         qty, entry = float(pos["qty"]), float(pos["entry"])
         fee = costs.fee(qty * x[0])
         net = qty * (x[0] - entry) - float(pos["fees"]) - fee
-        sell = insert(self.c, "orders", **self.o, account_id=pos["account_id"], opportunity_id=pos["opportunity_id"], instrument_id=iid, side="sell", qty=qty, status="filled", reason=x[1], requested_at=t, filled_at=t, price=x[0], fee=fee, slippage=0, idempotency_key=f"sell:{pos['id']}")
-        self.c.execute("update positions set closed_at = %s, exit = %s, exit_reason = %s, fees = fees + %s, net = %s, last_price = %s, bars_held = %s, updated_at = %s where id = %s", (t, x[0], x[1], fee, net, x[0], held, t, pos["id"]))
-        self.book_cash(pos["account_id"], sell["id"], t, [("sell", qty * x[0]), ("fee", -fee)], f"sell:{pos['id']}")
+        sell = insert(self.c, "orders", **self.o, account_id=pos["account_id"], opportunity_id=pos["opportunity_id"], instrument_id=iid, side="sell", qty=qty, status="filled", reason=x[1], requested_at=at, filled_at=at, price=x[0], fee=fee, slippage=0, idempotency_key=f"sell:{pos['id']}")
+        self.c.execute("update positions set closed_at = %s, exit = %s, exit_reason = %s, fees = fees + %s, net = %s, last_price = %s, bars_held = %s, updated_at = %s where id = %s", (at, x[0], x[1], fee, net, x[0], held, t, pos["id"]))
+        self.book_cash(pos["account_id"], sell["id"], at, [("sell", qty * x[0]), ("fee", -fee)], f"sell:{pos['id']}")
         self.move({"id": pos["opportunity_id"]}, "closed", "exit." + x[1], t, "review", {"net": round(net, 2), "currency": self.ex.currency})
         alert(self.c, self.o, "info", "position_closed", f"closed:{pos['id']}", self.run["mode"], {"symbol": self.instruments[iid]["symbol"], "net": round(net, 2), "currency": self.ex.currency}, f"opportunities/{pos['opportunity_id']}")
 
@@ -494,19 +569,22 @@ class Session:
     def hindsight(self, q):
         """What the untaken signal did later. Computed after the close and stored apart from the decision."""
         iid = q["instrument_id"]
-        bars = [b for b in self.series(iid, self.run["closes_at"], log=False)]
-        i = next((k for k, b in enumerate(bars) if b.end == int(q["updated_at"].timestamp())), None)
+        end = int(self.run["closes_at"].timestamp())
+        bars = self.series(iid, self.run["clock"], log=False, e=end)
+        dec = one(self.c, "select cutoff, coalesce(decided_at, cutoff) at from decisions where opportunity_id = %s order by created_at desc limit 1", q["id"])
+        i = next((k for k, b in enumerate(bars) if dec and b.end == int(dec["cutoff"].timestamp())), None)
+        j = next((k for k, b in enumerate(bars) if dec and b.t >= dec["at"].timestamp()), None)   # the first open after the decision
         row = {"opportunity_id": str(q["id"]), "symbol": q["symbol"], "state": q["state"], "condition": (q["params"] or {}).get("condition") if q["state"] == "rejected" else None, "r": None}
-        if i is None or bars[i].missing or i + 1 >= len(bars) or bars[i + 1].missing:
+        if i is None or j is None or bars[i].missing or bars[j].missing:
             return row
         acc = self.account()
         costs = Costs(**acc["costs"]) if acc else Costs(0, 0, 0)
         v = one(self.c, "select spec from strategy_versions where id = %s", q["strategy_version_id"])["spec"]
         s = v["components"][0]["spec"] if "combine" in v else v
-        entry, stop = costs.buy(bars[i + 1].o), bars[i].l - s["stop"].get("ticks", 1) * float(self.instruments[iid]["tick"])
+        entry, stop = costs.buy(bars[j].o), bars[i].l - s["stop"].get("ticks", 1) * float(self.instruments[iid]["tick"])
         if entry <= stop:
             return row
-        for held, b in enumerate(bars[i + 1:], 1):
+        for held, b in enumerate(bars[j:], 1):
             if not b.missing and (x := exit_on(b, stop, entry + s["target_r"] * (entry - stop), held, s["max_bars"], b.end == bars[-1].end, costs)):
                 return row | {"r": round((x[0] - entry - (x[0] + entry) * costs.fee_bps / 1e4) / (entry - stop), 3)}
         return row

@@ -5,19 +5,9 @@ import { act, day, id, market, one, opt, owned, requestId, sandboxOnly, task, te
 import { CONNECT_ACTIONS } from './connect';
 import { ApiError } from './db';
 import { webhookSecret } from './auth';
+import { clean, split } from './passages';
 import { CRITERIA, LIMITS, ranged, simpleSpec, specDiff, stable, type Spec } from './spec';
 
-function split(body: string) {
-  const out: [number, number, string][] = [];
-  let pos = 0;
-  // offsets count characters the way PostgreSQL does (code points), not UTF-16 units
-  for (const part of body.split('\n\n')) {
-    const n = [...part].length;
-    if (part.trim()) out.push([pos, pos + n, part]);
-    pos += n + 2;
-  }
-  return out;
-}
 async function storeText(c: Ctx, source: string, version: number, body: string) {
   const v = await one<{ id: string }>(c.q, 'insert into source_versions (space, source_id, version, body) values ($1, $2, $3, $4) returning id', [
     c.space,
@@ -163,14 +153,14 @@ export const ACTIONS: Record<string, Action> = {
         'insert into sources (space, title, author, origin, url, rights, speaker, lang, availability, missing_note) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id',
         [c.space, i.title, i.author, i.origin, i.url || null, i.rights, i.speaker, i.lang, has ? 'stored' : 'missing', i.missing_note || null],
       );
-      if (has) await storeText(c, s.id, 1, i.body.replace(/\r\n?/g, '\n').replaceAll('\0', ''));
+      if (has) await storeText(c, s.id, 1, clean(i.body));
       return { id: s.id };
     },
   ),
   'source.revise': act(z.object({ id, body: z.string().min(1).max(500000) }), async (c, i) => {
     await owned(c, 'sources', i.id);
     const { n } = await one<{ n: number }>(c.q, 'select coalesce(max(version), 0) + 1 n from source_versions where source_id = $1', [i.id]);
-    await storeText(c, i.id, n, i.body.replace(/\r\n?/g, '\n').replaceAll('\0', ''));
+    await storeText(c, i.id, n, clean(i.body));
     await c.q("update sources set availability = 'stored', missing_note = null where id = $1", [i.id]);
     return { version: n };
   }),
@@ -289,9 +279,15 @@ export const ACTIONS: Record<string, Action> = {
   }),
 
   /* ---------------------------------------------------------------- agent */
-  'assignment.add': act(z.object({ text: text(4000), requestId }), async (c, i) =>
-    task(c, 'assignment', { text: i.text }, `assign:${i.requestId}`, { title: i.text.slice(0, 140) }),
-  ),
+  'assignment.add': act(z.object({ text: text(4000), replaces: id.optional(), requestId }), async (c, i) => {
+    if (i.replaces)
+      // a clearer wording takes the place of the one that could not be read; work that already started is left alone
+      await c.q(
+        "update tasks set status = 'cancelled', updated_at = now() where id = $1 and space = $2 and kind = 'assignment' and status = 'blocked' and not checkpoint ? 'steps'",
+        [i.replaces, c.space],
+      );
+    return task(c, 'assignment', { text: i.text }, `assign:${i.requestId}`, { title: i.text.slice(0, 140) });
+  }),
   'task.control': act(z.object({ id, op: z.enum(['pause', 'resume', 'cancel', 'retry']) }), async (c, i) => {
     const t = await one<{ status: string }>(c.q, 'select status from tasks where id = $1 and space = $2 for update', [i.id, c.space]);
     const allowed = { pause: ['queued', 'running'], resume: ['paused'], cancel: ['queued', 'running', 'paused', 'blocked'], retry: ['failed', 'blocked'] }[
@@ -305,6 +301,12 @@ export const ACTIONS: Record<string, Action> = {
       i.op === 'retry' ? 3 : 0,
     ]);
     await c.q('insert into task_events (space, task_id, code) values ($1, $2, $3)', [c.space, i.id, `user_${i.op}`]);
+    if (i.op === 'cancel')
+      // cancelling an assignment also stops the step it is waiting for
+      await c.q(
+        "with x as (update tasks set status = 'cancelled', updated_at = now() where space = $1 and starts_with(idempotency_key, $2) and status in ('queued', 'running', 'paused', 'blocked') returning id) insert into task_events (space, task_id, code) select $1, id, 'user_cancel' from x",
+        [c.space, `step:${i.id}:`],
+      );
     return {};
   }),
   'schedule.set': act(z.object({ exchange_id: market, paused: z.boolean() }), async (c, i) => {

@@ -15,7 +15,10 @@ function secret() {
   return s;
 }
 const sign = (v: string) => createHmac('sha256', secret()).update(v).digest('base64url');
-export const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+export const same = (a: string, b: string) => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)]; // compared as bytes: equal lengths in characters can differ in bytes
+  return x.length === y.length && timingSafeEqual(x, y);
+};
 
 async function supabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -50,7 +53,8 @@ export async function currentUser(): Promise<string | null> {
 
 const failures = new Map<string, { n: number; until: number }>();
 
-export async function signIn(email: string, password: string, create: boolean) {
+export async function signIn(typed: string, password: string, create: boolean) {
+  const email = typed.toLowerCase(); // one address, one count of failed attempts
   if (authMode() === 'supabase') {
     const s = await supabase();
     const { data, error } = create ? await s.auth.signUp({ email, password }) : await s.auth.signInWithPassword({ email, password });

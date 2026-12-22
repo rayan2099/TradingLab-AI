@@ -12,8 +12,12 @@ export async function modelStatus(q: Q, space: Space) {
     [space],
   );
   const [c] = await q<{ n: number; last: Date }>('select count(*) n, max(created_at) last from model_calls where space = $1 and not simulated', [space]);
+  const [own] = await q<{ name: string }>(
+    "select x.name from role_defaults r join connections x on x.id = r.connection_id where r.space = $1 and r.role = 'model' and x.status = 'connected'",
+    [space],
+  );
   return {
-    provider: space === 'sandbox' ? 'simulator' : process.env.MODEL_PROVIDER || null,
+    provider: space === 'sandbox' ? 'simulator' : own?.name || process.env.MODEL_PROVIDER || null,
     simulated: space === 'sandbox',
     limit_usd: b?.limit_usd ?? null,
     spent_usd: s.usd,

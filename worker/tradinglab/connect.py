@@ -122,7 +122,7 @@ class ApiFeed:
         self.c, self.conn, self.cache = c, conn, {}
         self.link = link or open_link(c, conn)
         self.caps = conn["capabilities"] or {}
-        self.lag = 900 if self.caps.get("delayed") else 0
+        self.lag = delay_of(conn)
 
     def capabilities(self):
         return self.caps
@@ -440,6 +440,11 @@ def forget(c, conn, now) -> dict:
     vault.drop(c, conn, "live", "candidate", "flow", "code")
     note(c, conn, "revoked" if told else "erased", None, now)
     return {"status": "disconnected", "revoked": told}
+
+
+def delay_of(conn) -> int:
+    """Seconds between the end of a bar and the moment this provider releases it."""
+    return 900 if conn.get("provider_key") not in PROVIDERS and (conn["capabilities"] or {}).get("delayed") else 0
 
 
 def feed(c, conn):

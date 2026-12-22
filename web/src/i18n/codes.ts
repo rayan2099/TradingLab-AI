@@ -89,6 +89,7 @@ export const CODES: Pairs = {
       'قواعد مقترحة: {rules}. اقتباسات مرفوضة: {refused}. مقاطع أُرسلت: {sent}، ولم يُرسل: {left_out}.',
       'Rules proposed: {rules}. Quotes refused: {refused}. Passages sent: {sent}, left out: {left_out}.',
     ],
+    step_started: ['بدأت الخطوة: {kind} ({about})', 'Step started: {kind} ({about})'],
     experiment_started: ['بدأت التجربة بإعداد محفوظ', 'Experiment started with its setup recorded'],
     discovery_step: ['{step}: الخطوة {i}', '{step}: step {i}'],
     recovered_after_stop: ['استؤنفت بعد توقف العامل', 'Resumed after the worker stopped'],
@@ -347,7 +348,39 @@ export const CODES: Pairs = {
     ],
     'budget.exceeded': ['لا تكفي ميزانية النموذج المعتمدة', 'The approved model budget is not enough'],
     'rights.unknown': ['حقوق المصدر غير معروفة', 'The source’s rights are unknown'],
-    'assignment.choose_tool': ['حُفظ التكليف. اختر العمل المناسب من القسم المعني.', 'Assignment saved. Choose the matching work in its section.'],
+    'assignment.unclear': [
+      'لم أفهم جزءًا من التكليف، فلم يبدأ شيء. أعد صياغته على مثال من الأمثلة.',
+      'Part of the assignment was not understood, so nothing started. Reword it like one of the examples.',
+    ],
+    'assignment.which_market': ['اذكر سوقًا واحدًا لهذا العمل', 'Name one market for this work'],
+    'assignment.which_dates': [
+      'اكتب تاريخًا سابقًا يعمل فيه السوق بصيغة 2026-11-17. نسخة البيانات تحتاج تاريخ بداية وتاريخ نهاية.',
+      'Write a past trading day as 2026-11-17. A data copy needs a start date and an end date.',
+    ],
+    'assignment.which_source': ['اكتب عنوان المصدر كما يظهر في المكتبة', 'Write the source title as it appears in the library'],
+    'assignment.which_strategies': ['اذكر استراتيجيتين على الأقل لهذا السوق بأسمائهما', 'Name at least two strategies for this market'],
+    'assignment.no_connection': ['لا توجد منصة متصلة لفحصها', 'There is no connected platform to check'],
+    'assignment.too_many': ['التكليف يشمل أكثر من 12 عملًا. قسّمه.', 'The assignment holds more than 12 jobs. Split it.'],
+    'assignment.confirm': [
+      'قرأ النموذج اللغوي التكليف بهذا المعنى. اضغط «إعادة المحاولة» لتوافق ويبدأ العمل.',
+      'The language model read the assignment this way. Press Retry to agree and start.',
+    ],
+    'assignment.step_blocked': ['خطوة من التكليف متوقفة. عالجها ثم أعد المحاولة هنا.', 'A step of this assignment is waiting. Settle it, then retry here.'],
+    'assignment.step_failed': ['فشلت خطوة أو أُلغيت. أعد محاولتها ثم أعد المحاولة هنا.', 'A step failed or was cancelled. Retry it, then retry here.'],
+    'assignment.no_real_orders': ['لا ينفّذ الوكيل أوامر شراء أو بيع بتكليف مكتوب', 'The agent does not place buy or sell orders from a written assignment'],
+    'assignment.owner_only': [
+      'هذا قرارك أنت. نفّذه من صفحته، لأن النص لا يمنح الوكيل صلاحية.',
+      'This decision is yours. Make it on its own page, because text gives the agent no permission.',
+    ],
+    'model.call_failed': [
+      'لم يكتمل طلب النموذج. ما أُنجز محفوظ. أعد المحاولة لإكماله.',
+      'The model request did not complete. Finished work is saved. Retry to continue.',
+    ],
+    'model.bad_reply': [
+      'وصل رد مدفوع لا يمكن قراءته. إعادة المحاولة تعني طلبًا مدفوعًا جديدًا.',
+      'A paid reply arrived but could not be read. Retrying means a new paid request.',
+    ],
+    'source.no_text': ['لا يوجد نص في هذا المصدر', 'This source has no text'],
     'connect.address': [
       'العنوان يجب أن يبدأ بـ https وألا يحتوي على مفتاح أو علامة استفهام',
       'The address must start with https and contain no key or question mark',

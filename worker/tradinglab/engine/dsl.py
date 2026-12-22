@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from .bars import Bar
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 
 
 class SpecError(ValueError):
