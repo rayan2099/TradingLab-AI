@@ -2,7 +2,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { Candles } from '../chart';
-import { A, Badge, Card, Day, Empty, Facts, Fold, Form, Money, Num, PageHead, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
+import { A, Author, Badge, Card, Day, Empty, Facts, Fold, Form, Money, Num, PageHead, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
 import { List, Plain, Tabs } from '../table';
 import { NextSession, OPP_COLS, SESSION_COLS } from './overview';
 
@@ -428,7 +428,7 @@ export function OpportunityPage({ id }: { id: string }) {
                     {strat(o)}
                   </A>,
                 ],
-                [t('opp.author'), <bdi key="w">{o.author_label}</bdi>],
+                [t('opp.author'), <Author key="w" x={o} />],
                 [t('col.timeframe'), t(`tf.${o.timeframe}`)],
                 [t('col.next_action'), t(`next.${o.next_action}`)],
                 [t('col.updated_at'), <Time key="u" v={o.updated_at} tz={o.tz} zone />],

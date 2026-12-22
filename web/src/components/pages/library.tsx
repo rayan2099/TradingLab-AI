@@ -1,7 +1,26 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
-import { A, Badge, Card, Empty, Facts, Fold, Form, PageHead, State, Time, WithReason, rid, useAct, useApi, useT, type FieldDef, type Row } from '../core';
+import {
+  A,
+  Author,
+  Badge,
+  Card,
+  Empty,
+  Facts,
+  Fold,
+  Form,
+  PageHead,
+  State,
+  Time,
+  WithReason,
+  rid,
+  useAct,
+  useApi,
+  useT,
+  type FieldDef,
+  type Row,
+} from '../core';
 import { List, Plain, Tabs } from '../table';
 
 const KINDS = ['lesson', 'concept', 'rule', 'exception', 'hypothesis'];
@@ -73,14 +92,6 @@ export function LibraryPage() {
     </>
   );
 }
-const Author = ({ x }: { x: Row }) => {
-  const { t } = useT();
-  return (
-    <>
-      <bdi>{x.author_label}</bdi> <span className="small muted">({t(`author.${x.author_kind}`)})</span>
-    </>
-  );
-};
 
 function AddSource() {
   const { t } = useT();

@@ -17,7 +17,35 @@ export const OPP_COLS: Col[] = [
   { k: 'next_action', as: 'code:next' },
 ];
 
-const TODAY_COLS = OPP_COLS.map((c): Col => (c.k === 'updated_at' ? { ...c, cell: (r) => <Time v={r.updated_at} tz={r.tz} date={false} /> } : c));
+const two = (a: React.ReactNode, b: React.ReactNode) => (
+  <>
+    {a}
+    <br />
+    <span className="muted small">{b}</span>
+  </>
+);
+/** The same facts as the full list, in fewer columns so that the alerts fit beside them. */
+function useTodayCols(): Col[] {
+  const { t, strat } = useT();
+  const skip = ['platform', 'timeframe'];
+  return OPP_COLS.filter((c) => !skip.includes(c.k)).map((c) =>
+    c.k === 'exchange_id'
+      ? { ...c, label: 'col.market_platform', cell: (r) => two(t(`market.${r.exchange_id}`), r.platform ?? '—') }
+      : c.as === 'strategy'
+        ? { ...c, label: 'col.strategy_tf', cell: (r) => two(strat(r), t(`tf.${r.timeframe}`)) }
+        : c.k === 'updated_at'
+          ? { ...c, cell: (r) => <Time v={r.updated_at} tz={r.tz} date={false} /> }
+          : c,
+  );
+}
+const Period = ({ a, b }: { a: string; b: string }) =>
+  a.slice(0, 10) === b.slice(0, 10) ? (
+    <Day v={a} />
+  ) : (
+    <span>
+      <Day v={a} /> – <Day v={b} />
+    </span>
+  );
 
 export function AgentStatus() {
   const { shell, space } = useApp();
@@ -118,12 +146,7 @@ export function Performance({ d }: { d: Row }) {
                   [t('perf.excess'), <Num key="e" v={h.metrics.excess_pct} suffix="%" sign />],
                   [t('perf.drawdown'), <Num key="d" v={h.metrics.max_drawdown_pct} suffix="%" />],
                   [t('perf.sample'), t('perf.trades', { n: h.metrics.trades })],
-                  [
-                    t('perf.period'),
-                    <span key="p">
-                      <Day v={new Date(h.metrics.start * 1000).toISOString()} /> – <Day v={new Date(h.metrics.end * 1000).toISOString()} />
-                    </span>,
-                  ],
+                  [t('perf.period'), <Period key="p" a={new Date(h.metrics.start * 1000).toISOString()} b={new Date(h.metrics.end * 1000).toISOString()} />],
                   [t('perf.measure'), t(`split.${h.split}`)],
                 ]}
               />
@@ -159,12 +182,7 @@ export function Performance({ d }: { d: Row }) {
                   ],
                   [t('perf.drawdown'), <Num key="d" v={p.max_drawdown_pct} suffix="%" />],
                   [t('perf.sample'), t('perf.trades', { n: p.trades })],
-                  [
-                    t('perf.period'),
-                    <span key="p">
-                      <Day v={p.first} /> – <Day v={p.last} />
-                    </span>,
-                  ],
+                  [t('perf.period'), <Period key="p" a={String(p.first)} b={String(p.last)} />],
                   [t('col.fees'), <Money key="f" v={p.fees} cur={p.currency} />],
                 ]}
               />
@@ -269,6 +287,7 @@ export function Alerts({ rows }: { rows: Row[] }) {
 }
 
 export function OverviewPage() {
+  const todayCols = useTodayCols();
   const { t } = useT();
   const { space } = useApp();
   const sp = useSearchParams();
@@ -334,7 +353,7 @@ export function OverviewPage() {
                     </button>
                   ))}
                 </div>
-                {tab === 'today' && <Plain rows={d.today.rows} cols={TODAY_COLS} link={(x) => `opportunities/${x.id}`} empty="today" />}
+                {tab === 'today' && <Plain rows={d.today.rows} cols={todayCols} link={(x) => `opportunities/${x.id}`} empty="today" />}
                 {tab === 'next' &&
                   (d.next.length ? (
                     <div className="stack lg">

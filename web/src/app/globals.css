@@ -572,7 +572,7 @@ td {
 td {
   min-width: 88px;
 }
-td.wide {
+td.text {
   min-width: 210px;
 }
 td time {

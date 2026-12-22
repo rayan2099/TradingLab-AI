@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { CONDITIONS, type ConditionType } from '@/lib/spec';
 import {
+  Author,
   A,
   Badge,
   Card,
@@ -78,11 +79,7 @@ export function StrategiesPage() {
               { k: 'stage_reason', as: 'reason', label: 'col.reason' },
               {
                 k: 'author_label',
-                cell: (x) => (
-                  <>
-                    <bdi>{x.author_label}</bdi> <span className="muted small">({t(`author.${x.author_kind}`)})</span>
-                  </>
-                ),
+                cell: (x) => <Author x={x} />,
               },
               { k: 'scope', cell: (x) => join(x.scope.exchanges.map((e: string) => t(`market.${e}`))) },
               { k: 'created_at', as: 'time', sort: true },
@@ -360,7 +357,7 @@ export function StrategyPage({ id }: { id: string }) {
             title={pick(v, 'name')}
             sub={
               <>
-                v{v.version} · {t(`strategy_kind.${v.kind}`)} · <bdi>{v.author_label}</bdi> ({t(`author.${v.author_kind}`)})
+                v{v.version} · {t(`strategy_kind.${v.kind}`)} · <Author x={v} />
               </>
             }
           >

@@ -54,3 +54,12 @@ export async function noOverflow(page: Page, where: string) {
 export const shot = async (page: Page, info: TestInfo, name: string) => {
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${info.project.name}-${name}.png`, fullPage: true });
 };
+/** Presses a button that asks for a written reason, writes it and confirms. */
+export async function reason(page: Page, label: string, why: string) {
+  await page.getByRole('button', { name: label, exact: true }).click();
+  await page
+    .getByLabel(translate('ar', 'field.reason'), { exact: true })
+    .or(page.getByLabel(translate('en', 'field.reason'), { exact: true }))
+    .fill(why);
+  await page.locator('form.row').getByRole('button', { name: label, exact: true }).click();
+}

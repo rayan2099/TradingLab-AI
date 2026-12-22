@@ -84,7 +84,7 @@ describe('export', () => {
   it('translates headings and codes, keeps numbers, and defuses formulas', () => {
     const ar = exportCsv([row], 'ar', 'sandbox');
     expect(ar).toContain('"الرمز","الحالة","الصافي","الملاحظة","مساحة العمل"');
-    expect(ar).toContain('"مستبعدة","-5.5","a ""b"", c","التجربة المعزولة"');
+    expect(ar).toContain('"مستبعدة","-5.5","a ""b"", c","التجربة المعزولة (بيانات اصطناعية)"');
     expect(ar).toContain(`"'=HYPERLINK(""x"")"`);
     expect(exportCsv([row], 'en', 'work')).toContain('"Symbol","State","Net","Note","Workspace"');
   });

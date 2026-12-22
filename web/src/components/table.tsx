@@ -38,7 +38,7 @@ export function Cell({ r, c }: { r: Row; c: Col }) {
       return v == null || v === '' ? <span className="muted">—</span> : <bdi>{String(v)}</bdi>;
   }
 }
-const kind = (c: Col) => (/^(money|num)/.test(c.as ?? '') ? 'n' : c.as === 'reason' || c.k === 'why' || c.k === 'note' ? 'wide' : '');
+const kind = (c: Col) => (/^(money|num)/.test(c.as ?? '') ? 'n' : c.as === 'reason' || c.k === 'why' || c.k === 'note' ? 'text' : '');
 
 const move = (e: KeyboardEvent<HTMLElement>) => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

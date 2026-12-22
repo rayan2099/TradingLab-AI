@@ -72,7 +72,7 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
   opportunity: async (q, space, id) => {
     const o = need(
       await q<Row & { instrument_id: string; signal_at: Date; opens_at: Date; clock: Date }>(
-        `select x.*, i.symbol, i.name_ar, i.name_en, i.exchange_id, i.currency, e.tz, r.mode, r.session_date, r.opens_at, r.closes_at, r.clock, r.status run_status, v.name_ar strategy_ar, v.name_en strategy_en, v.version strategy_version, v.spec, v.kind strategy_kind, v.author_label
+        `select x.*, i.symbol, i.name_ar, i.name_en, i.exchange_id, i.currency, e.tz, r.mode, r.session_date, r.opens_at, r.closes_at, r.clock, r.status run_status, v.name_ar strategy_ar, v.name_en strategy_en, v.version strategy_version, v.spec, v.kind strategy_kind, v.author_label, v.author_kind
          from opportunities x join instruments i on i.id = x.instrument_id join exchanges e on e.id = i.exchange_id join session_runs r on r.id = x.run_id join strategy_current v on v.id = x.strategy_version_id where x.id = $1 and x.space = $2`,
         [id, space],
       ),

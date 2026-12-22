@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: P) {
       if (what === 'list') return NextResponse.json(await list(db, space, key, args));
       if (what === 'export') {
         const { rows } = await list(db, space, key, { ...args, page: 1, size: 5000 });
-        return new Response(exportCsv(rows, lang === 'en' ? 'en' : 'ar', space), {
+        return new Response(exportCsv(rows, lang === 'en' ? 'en' : 'ar', space, key), {
           headers: {
             'Content-Type': 'text/csv; charset=utf-8',
             'Content-Disposition': `attachment; filename="tradinglab-${space}-${key}.csv"`,

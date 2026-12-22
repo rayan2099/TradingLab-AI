@@ -420,3 +420,14 @@ export function WithReason({
     </form>
   );
 }
+
+/** Who wrote a rule or a strategy version. Rows that the isolated trial creates say so in words. */
+export function Author({ x }: { x: Row }) {
+  const { t } = useT();
+  if (x.author_label === 'demo-setup') return <>{t('author.demo')}</>;
+  return (
+    <>
+      <bdi>{x.author_label}</bdi> <span className="small muted">({t(`author.${x.author_kind}`)})</span>
+    </>
+  );
+}
