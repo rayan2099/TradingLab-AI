@@ -20,8 +20,8 @@ cd web && npx playwright install chromium && npx playwright test
 | Check | Result |
 | --- | --- |
 | Worker tests | 246 of 246 passed: the earlier 204, plus 42 for the shared library |
-| Website unit tests, type check, lint, format, build | 32 of 32 passed, no errors |
-| Browser tests, desktop and mobile, started with `scripts/local.sh` | 74 of 74 passed: the earlier 70, plus 4 for the trading desk |
+| Website unit tests, type check, lint, format, build | 35 of 35 passed, no errors |
+| Browser tests, desktop and mobile, started with `scripts/local.sh` | 76 of 76 passed: the earlier 70, plus 6 for the trading desk |
 | Connection kept after stopping and starting the website and the worker | Checked by hand: the state stayed "ready" and a new session read its prices from it |
 
 These prove how the software behaves with simulators and local data. They do not prove that a real provider answers the same way, or that any strategy makes money.
@@ -50,7 +50,7 @@ These prove how the software behaves with simulators and local data. They do not
 | Lesson import: many files with a result each, repeats add nothing, subtitles keep their times, old encodings, pictures and recordings | `lessons.spec.ts` "many files" and "pictures", `web/tests/lesson-file.test.ts` |
 | Agents: same tests for all, permission at every step, fair comparison, permanent history | [AGENT_RUNTIME.md](AGENT_RUNTIME.md#release-checks) |
 | Shared library: complete and repeatable import, archive kept out, access that ends inside an open session, two agents by task, API and MCP, the library test and seven ways to fail it | `worker/tests/test_study.py`, `test_lesson_access.py`, `web/e2e/library.spec.ts`, [KNOWLEDGE.md](KNOWLEDGE.md) |
-| Trading desk: balance equals the account's own, nothing is shown before it arrived, live and replayed, both languages | `web/e2e/desk.spec.ts`, `web/tests/desk.test.ts` |
+| Trading desk: balance equals the account's own, nothing is shown before it arrived, live and replayed, day totals and earlier days agree with the trades, market hours | `web/e2e/desk.spec.ts`, `web/tests/desk.test.ts` |
 | Written assignments: every suggested wording runs, an unclear one starts nothing and can be reworded | `lessons.spec.ts` "written assignments", `test_corrections.py` |
 
 ## Independent review of PR #1

@@ -39,6 +39,8 @@ export type DeskData = {
   markets: { id: string; name_ar: string; name_en: string }[];
   run: Params | null;
   base: number;
+  /** earlier days of this market, newest first */
+  days: { day: string; trades: number; symbols: string[]; wins: number; profit: number; loss: number; net: number; balance: number }[];
   symbols: { id: string; symbol: string; name_ar: string; name_en: string; state: string; reason: string; params: Params; priority: number; at: number }[];
   bars: Record<string, Bar[]>;
   positions: Position[];
@@ -124,11 +126,29 @@ export function moment(d: DeskData, at: number) {
   const curve: [number, number][] = [];
   for (let t = opens; t < at; t += 300) curve.push([t, equity(t)]);
   curve.push([Math.max(at, opens), total]);
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const nets = closed.map((p) => p.net ?? 0);
+  let [peak, dip] = [d.base, 0];
+  for (const [, v] of curve) {
+    peak = Math.max(peak, v);
+    dip = Math.max(dip, peak - v);
+  }
+  const day = {
+    profit: sum(nets.filter((v) => v > 0)),
+    loss: sum(nets.filter((v) => v <= 0)),
+    running: sum(open.map((p) => p.now)),
+    /** what the open positions would give back if every one reached its stop */
+    risk: sum(open.map((p) => Math.max(0, p.price - p.stop) * p.qty)),
+    /** the deepest fall from an earlier high of this session */
+    dip,
+    symbols: [...new Set([...open, ...closed].map((p) => p.symbol))],
+  };
   const fills = d.orders.filter((o) => o.status === 'filled' && o.done! <= at).sort((a, b) => b.done! - a.done! || (a.side === 'buy' ? 1 : -1));
   const orders = d.orders.filter((o) => o.requested <= at).map((o) => ({ ...o, status: o.done == null || o.done > at ? 'pending' : o.status }));
   return {
     open,
     closed,
+    day,
     held,
     total,
     cash: total - held,

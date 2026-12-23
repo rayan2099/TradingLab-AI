@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ema, known, macd, moment, profile, rsi, story, vwap, type Bar, type DeskData } from '../src/components/desk-state';
+import { marketClock } from '../src/lib/market-clock';
 import { dictionaries } from '../src/i18n';
 
 const open = 1_000_000;
@@ -12,6 +13,7 @@ const d = {
   markets: [],
   run: { opens: open, closes: at(6), clock: at(6), currency: 'SAR' },
   base: 1000,
+  days: [],
   symbols: [{ id: 'a', symbol: 'AAA', name_ar: 'أ', name_en: 'A', state: 'ready', reason: 'context_ok', params: {}, priority: 1, at: open - 60 }],
   bars: { a: bars },
   positions: [{ ...trade, id: 'p', opp: 'o', qty: 10, entry: 11, net: 18, exit: 13, opened: at(2), closed: at(4) }],
@@ -55,6 +57,15 @@ describe('the desk at a moment', () => {
     expect([after.total, after.change, after.held, after.wins, after.open.length]).toEqual([1018, 18, 0, 1, 0]);
     expect(after.curve.at(-1)).toEqual([at(6), 1018]);
   });
+  it('adds the day up: profit, losses, what is running, what is at risk, the deepest fall', () => {
+    const sold = { ...d.positions[0], id: 'q', opp: 'r', symbol: 'BBB', i: 'none', opened: at(1), closed: at(2), last: 11, net: -40 };
+    const two = { ...d, positions: [sold, ...d.positions] };
+    // at 12 with the stop at 9, ten units can give back 30; the buying fee deepens the fall by 1
+    expect(moment(two, at(3)).day).toEqual({ profit: 0, loss: -40, running: 9, risk: 30, dip: 41, symbols: ['AAA', 'BBB'] });
+    const after = moment(two, at(6));
+    expect([after.day.profit, after.day.loss, after.day.running, after.day.risk]).toEqual([18, -40, 0, 0]);
+    expect(after.day.profit + after.day.loss + after.day.running).toBe(after.change);
+  });
   it('tells every record once, under the job it belongs to, in words that exist', () => {
     const lines = story(d);
     expect(lines.map((l) => `${l.job}:${l.code}`)).toEqual([
@@ -71,6 +82,31 @@ describe('the desk at a moment', () => {
     ]);
     for (const l of lines) for (const lang of ['ar', 'en'] as const) expect(dictionaries[lang][`desk.say_${l.code}`], l.code).toBeTruthy();
     expect(lines.at(-2)!.params).toMatchObject({ net: '18.00', currency: 'SAR' });
+  });
+});
+
+describe('market hours', () => {
+  const ny = { tz: 'America/New_York', weekdays: [1, 2, 3, 4, 5], open_time: '09:30:00', close_time: '16:00:00', continuous: false };
+  const clock = (iso: string, x: Parameters<typeof marketClock>[0] = ny) => {
+    const c = marketClock(x, Date.parse(iso));
+    return [c.open, c.next && new Date(c.next).toISOString()];
+  };
+  it('opens, closes and skips the weekend in the market’s own time', () => {
+    expect(clock('2026-12-23T14:29:00Z')).toEqual([false, '2026-12-23T14:30:00.000Z']);
+    expect(clock('2026-12-23T14:30:00Z')).toEqual([true, '2026-12-23T21:00:00.000Z']);
+    expect(clock('2026-12-18T21:00:00Z')).toEqual([false, '2026-12-21T14:30:00.000Z']);
+    const riyadh = { ...ny, tz: 'Asia/Riyadh', weekdays: [7, 1, 2, 3, 4], open_time: '10:00:00', close_time: '15:00:00' };
+    expect(clock('2026-12-24T12:00:00Z', riyadh)).toEqual([false, '2026-12-27T07:00:00.000Z']);
+  });
+  it('follows the change of the clocks, holidays and early closes', () => {
+    expect(clock('2026-10-30T20:30:00Z')).toEqual([false, '2026-11-02T14:30:00.000Z']);
+    const days = [
+      { day: '2026-12-24', kind: 'early', close_time: '13:00:00' },
+      { day: '2026-12-25', kind: 'closed', close_time: null },
+    ];
+    expect(clock('2026-12-24T15:00:00Z', { ...ny, days })).toEqual([true, '2026-12-24T18:00:00.000Z']);
+    expect(clock('2026-12-24T18:00:00Z', { ...ny, days })).toEqual([false, '2026-12-28T14:30:00.000Z']);
+    expect(clock('2026-12-25T03:00:00Z', { ...ny, continuous: true })).toEqual([true, null]);
   });
 });
 

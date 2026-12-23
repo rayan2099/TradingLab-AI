@@ -129,6 +129,10 @@
   margin-inline-start: auto;
   text-align: end;
 }
+.desk .top .big > .muted {
+  display: block;
+  font-size: 0.88rem;
+}
 .desk .top .big > .num {
   font-size: clamp(1.9rem, 4vw, 3.1rem);
   font-weight: 700;
@@ -165,6 +169,51 @@
   border: 0;
   background: none;
   height: 28px;
+}
+
+/* the day at a glance */
+.desk .glance {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.desk .glance > div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0b1120;
+  padding: 9px 14px;
+  overflow-wrap: anywhere;
+}
+.desk .glance dt {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.desk .glance dd:nth-of-type(1) {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.desk .clocks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.85rem;
+}
+.desk .clocks .chip {
+  white-space: normal;
+}
+.desk .clocks .dot {
+  display: inline-block;
+}
+.desk .daily .now {
+  background: #0f2342;
+}
+.desk .on-air {
+  color: #7cc0ff;
+}
+.desk .plain.wide-table {
+  min-width: 860px;
 }
 
 /* panels */
@@ -834,6 +883,15 @@
   .desk .lower,
   .desk .ring-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .desk .glance {
+    grid-template-columns: 1fr 1fr;
+  }
+  .desk .glance > div {
+    padding: 8px 10px;
+  }
+  .desk .glance dd:nth-of-type(1) {
+    font-size: 1.08rem;
   }
   .desk .money dl {
     grid-template-columns: 1fr 1fr;

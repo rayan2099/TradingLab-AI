@@ -22,7 +22,7 @@ export async function desk(q: Q, space: Space, f: { market?: string; run?: strin
     [space, f.market || null, f.run || null],
   );
   const run = runs[0];
-  if (!run) return { markets, run: null, base: 0, symbols: [], bars: {}, positions: [], orders: [], events: [], decisions: [] } as DeskData;
+  if (!run) return { markets, run: null, days: [], base: 0, symbols: [], bars: {}, positions: [], orders: [], events: [], decisions: [] } as DeskData;
   const symbols = await q<{ id: string }>(
     `select i.id, i.symbol, i.name_ar, i.name_en, w.state, w.reason, w.params, w.priority, extract(epoch from w.updated_at)::float8 at from watch_items w join instruments i on i.id = w.instrument_id
      where w.run_id = $1 order by exists (select 1 from opportunities o where o.run_id = w.run_id and o.instrument_id = w.instrument_id) desc, w.priority limit ${WATCH}`,
@@ -70,5 +70,17 @@ export async function desk(q: Q, space: Space, f: { market?: string; run?: strin
      from accounts a where a.space = $1 and a.exchange_id = $2 and a.purpose = 'main'`,
     [space, run.exchange_id, run.opens, run.id],
   );
-  return { markets, run, base: Number(b?.base ?? 0), symbols, bars, positions, orders, events, decisions } as DeskData;
+  // one line for each earlier day: a trade belongs to the day it was closed, in the market's own time
+  const days = await q<DeskData['days'][number]>(
+    `with a as (select id from accounts where space = $1 and exchange_id = $2 and purpose = 'main'),
+       done as (select (p.closed_at at time zone $3)::date as day, p.net, i.symbol from positions p join a on a.id = p.account_id join instruments i on i.id = p.instrument_id where p.closed_at is not null),
+       dates as (select day from done union select session_date from session_runs where space = $1 and exchange_id = $2 and account_id is null),
+       d as (select dates.day, count(done.net)::int trades, coalesce(array_agg(distinct done.symbol) filter (where done.symbol is not null), '{}') symbols, count(*) filter (where done.net > 0)::int wins,
+           coalesce(sum(done.net) filter (where done.net > 0), 0) profit, coalesce(sum(done.net) filter (where done.net <= 0), 0) loss, coalesce(sum(done.net), 0) net
+         from dates left join done on done.day = dates.day group by dates.day),
+       flow as (select coalesce(sum(l.amount), 0) paid from ledger l join a on a.id = l.account_id where l.kind in ('deposit', 'withdrawal'))
+     select * from (select d.day, d.trades, d.symbols, d.wins, d.profit, d.loss, d.net, flow.paid + sum(d.net) over (order by d.day) balance from d, flow) x where x.day < $4::date order by x.day desc limit 60`,
+    [space, run.exchange_id, run.tz, run.date],
+  );
+  return { markets, run, days, base: Number(b?.base ?? 0), symbols, bars, positions, orders, events, decisions } as DeskData;
 }

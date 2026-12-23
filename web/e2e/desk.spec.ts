@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { T, act, fullSandbox, get, noOverflow, rid, shot, signUp } from './helpers';
+import { T, act, fullSandbox, get, noOverflow, rid, shot, signUp, taskDone } from './helpers';
 
 const clean = async (page: Page) => {
   const text = await page.locator('main').innerText();
@@ -39,6 +39,20 @@ test('the desk shows a finished session from its own records, in both languages'
       .filter({ hasText: t('desk.orders') })
       .locator('.rows li'),
   ).toHaveCount(filled);
+
+  // the day in figures, the stocks behind it and the line of the day all agree
+  const glance = page.getByTestId('desk-glance');
+  const side = (up: boolean) => d.positions.reduce((s: number, p: { net: number }) => s + (p.net > 0 === up ? p.net : 0), 0);
+  const signed = (v: number) => (v > 0 ? '+' : '') + money(v);
+  await expect(glance).toContainText(signed(side(true)));
+  await expect(glance).toContainText(signed(side(false)));
+  await expect(page.locator('.clocks .chip')).toHaveCount(2);
+  const daily = page.locator('.daily');
+  await expect(daily.locator('tbody tr')).toHaveCount(d.positions.length);
+  for (const p of d.positions) await expect(daily).toContainText(p.symbol);
+  await daily.getByRole('tab', { name: t('desk.by_day') }).click();
+  await expect(daily.locator('tbody tr').first()).toContainText(money(d.base + net));
+  await daily.getByRole('tab', { name: t('desk.traded_today') }).click();
 
   // at the opening bell nothing has been bought yet, and moving on brings the trades back
   const slider = page.getByLabel(t('desk.moment'));
@@ -101,4 +115,28 @@ test('the desk follows a running session and never shows a later price', async (
   expect(bars.length).toBeGreaterThan(0);
   expect(bars.filter((b) => b[1] > d.run.clock)).toEqual([]);
   expect(await get(page, 'work/desk')).toMatchObject({ run: null });
+});
+
+test('day by day: each earlier day keeps its own line, and later days are not shown early', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signUp(page);
+  await fullSandbox(page, false);
+  for (const date of ['2026-11-16', '2026-11-17']) {
+    await taskDone(page, (await act(page, 'session.start', { exchange_id: 'SYNR', date, speed: 20000, requestId: rid() })).task_id);
+    await expect.poll(async () => (await get(page, 'sandbox/desk')).run?.status, { timeout: 90_000 }).toBe('done');
+  }
+  const d = await get(page, 'sandbox/desk');
+  expect(d.run.date).toBe('2026-11-17');
+  expect(d.days.map((x: { day: string }) => x.day)).toEqual(['2026-11-16']);
+  const closed = (await get(page, 'sandbox/list/positions?size=100')).rows.filter((p: { closed_at: string }) => p.closed_at?.startsWith('2026-11-16'));
+  const net = closed.reduce((s: number, p: { net: number }) => s + p.net, 0);
+  expect([d.days[0].trades, d.days[0].net]).toEqual([closed.length, expect.closeTo(net, 2)]);
+  // one day's closing balance is the next day's opening money
+  expect(d.days[0].balance).toBeCloseTo(d.base, 2);
+  const [first] = (await get(page, 'sandbox/list/sessions')).rows.filter((x: { session_date: string }) => x.session_date === '2026-11-16');
+  expect((await get(page, `sandbox/desk?run=${first.id}`)).days).toEqual([]);
+  await page.goto('/sandbox/desk');
+  await page.getByRole('tab', { name: T('ar')('desk.by_day') }).click();
+  await expect(page.locator('.daily tbody tr')).toHaveCount(2);
+  await expect(page.locator('.daily tbody tr').nth(1)).toContainText(money(d.days[0].balance));
 });

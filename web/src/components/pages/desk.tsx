@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type R
 import { Bot } from '../bots';
 import { A, Empty, State, useApi, useApp, useT } from '../core';
 import { C, H, JOBS, L, O, T, V, ema, known, macd, moment, profile, rsi, story, vwap, type Bar, type DeskData, type Job, type Line } from '../desk-state';
+import { Clocks, Daily, Glance } from './desk-day';
 
 const HUE: Record<Job, string> = {
   scanner: '#5aa9ff',
@@ -18,12 +19,12 @@ const HUE: Record<Job, string> = {
 const [UP, DOWN, BLUE] = ['#2fd08a', '#f2506c', '#3987e5'];
 const FRESH = 600; // a job glows for ten minutes of the session after it has spoken
 const hue = (c: string) => ({ '--c': c }) as CSSProperties;
-const tone = (v: number) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
+export const tone = (v: number) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
 
 export const fmt = (v: number | null | undefined, d = 2, sign = false) =>
   v == null ? '—' : new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }).format(v);
 const short = (v: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
-const N = ({ children, className = '' }: { children: ReactNode; className?: string }) => <bdi className={`num ${className}`}>{children}</bdi>;
+export const N = ({ children, className = '' }: { children: ReactNode; className?: string }) => <bdi className={`num ${className}`}>{children}</bdi>;
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
@@ -53,11 +54,14 @@ export function DeskPage() {
           (r.data.run ? (
             <Desk key={r.data.run.id} d={r.data} />
           ) : (
-            <Empty k="desk">
-              <A to="opportunities?tab=sessions" className="btn main">
-                {t('desk.start')}
-              </A>
-            </Empty>
+            <>
+              <Clocks />
+              <Empty k="desk">
+                <A to="opportunities?tab=sessions" className="btn main">
+                  {t('desk.start')}
+                </A>
+              </Empty>
+            </>
           ))}
       </State>
     </div>
@@ -108,6 +112,7 @@ function Desk({ d }: { d: DeskData }) {
           </p>
         </div>
         <div className="big">
+          <span className="muted">{t('desk.balance')}</span>
           <N>
             {cash(m.total)} <small>{run.currency}</small>
           </N>
@@ -153,7 +158,10 @@ function Desk({ d }: { d: DeskData }) {
           {t('desk.session_page')}
         </A>
       </div>
+      <Glance x={x} />
+      <Clocks />
       <Team x={x} said={said} moving={moving} />
+      <Daily x={x} />
       <div className="lower" lang={lang}>
         <div>
           {symbol && <Market x={x} s={symbol} />}
@@ -172,7 +180,7 @@ function Desk({ d }: { d: DeskData }) {
   );
 }
 
-type Ctx = {
+export type Ctx = {
   d: DeskData;
   m: ReturnType<typeof moment>;
   now: number;
@@ -183,7 +191,7 @@ type Ctx = {
 };
 
 /** A panel whose heading is a row of tabs, as on the reference desk. */
-function Panel({ tabs, extra, children, className = '' }: { tabs: [string, ReactNode][]; extra?: ReactNode; children?: ReactNode; className?: string }) {
+export function Panel({ tabs, extra, children, className = '' }: { tabs: [string, ReactNode][]; extra?: ReactNode; children?: ReactNode; className?: string }) {
   const { t } = useT();
   const [i, set] = useState(0);
   const id = useId();
