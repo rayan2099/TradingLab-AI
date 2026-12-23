@@ -13,7 +13,7 @@ from invented_library import ARCHIVE, EXPECTED, build  # noqa: E402
 
 from tradinglab import library_import  # noqa: E402
 
-env = dict(x.split("=", 1) for x in (root / ".env").read_text().splitlines() if "=" in x and not x.startswith("#")) | os.environ
+env = os.environ | dict(x.split("=", 1) for x in (root / ".env").read_text().splitlines() if "=" in x and not x.startswith("#"))   # .env wins, as in scripts/local.sh
 at = env["ADMIN_DATABASE_URL"].rpartition("@")[2].partition("/")[0]
 dsn = env.get("WEB_DATABASE_URL") or f"postgres://tl_web:{env['TL_LOCAL_DB_PASSWORD']}@{at}/{env.get('TL_DB_NAME') or 'tradinglab'}"
 with tempfile.TemporaryDirectory() as d, psycopg.connect(dsn, autocommit=True, row_factory=dict_row, options="-c search_path=tl") as c:
