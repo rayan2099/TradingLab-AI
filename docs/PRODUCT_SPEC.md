@@ -1,52 +1,52 @@
-# TradingLab AI — Product specification v0.1
+# Product specification v2
 
-## Product principle
+This replaces v0.1, a Saudi-only research dashboard. The full brief is in [BRIEF_v2_1_AR.md](BRIEF_v2_1_AR.md), with the [Quick Connect addendum](ADDENDUM_v2_3_QUICK_CONNECT_AR.md).
 
-An Arabic-first, technical research dashboard run by **one coordinating AI agent**. The agent orchestrates tools, learns from source materials, inspects fresh TASI market data, and manages reproducible strategy experiments. A human can inspect each claim and the underlying evidence.
+## What it is
 
-## Primary navigation
+A bilingual operations platform where **one agent** works across several markets and platforms. Its goal is repeatable net profit after costs, within risk limits the owner approved. It promises no return and imposes no win rate.
 
-1. **Overview / الرئيسية** — goal progress, data freshness, accepted knowledge, latest experiments and blockers.
-2. **Agent workspace / الوكيل الذكي** — task queue, current stage, logs, invoked tools, token/API costs and approval requests.
-3. **Knowledge library / المكتبة المعرفية** — sources, original lessons, extracted rules, concepts, examples, source citations, conflicts, human-readable explanations and review status.
-4. **Market / السوق** — securities, ingest coverage, weekly/daily/1h/15m/5m intervals, timezones, missing candles, volume, corporate actions.
-5. **Strategy lab / مختبر الاستراتيجيات** — hypotheses, experiment configuration, chronological splits, trading costs, benchmarks, trade ledger, metrics and reproducibility artefacts.
-6. **Settings / الإعدادات** — model configuration, connectors, budget caps, permission controls, audit log.
+## Who decides what
 
-## Single-agent contract
+| The agent may | Only the owner may |
+| --- | --- |
+| Watch markets, open and expire opportunities, abstain | Put a strategy version into use for real work |
+| Propose rules from sources, with the exact quote | Accept or reject a rule |
+| Invent, combine and test strategies in development data | Approve success criteria and risk limits |
+| Trade on paper inside approved limits | Approve a budget, connect a provider, assign its role |
 
-One coordinator with separately permissioned tools: source ingestion, knowledge extraction, market-data retrieval, offline analysis, strategy testing and reporting. It does **not** modify validated source texts without a new revision; it does **not** place live trades by default. Every tool action has a task ID, inputs, output reference, cost and timestamp.
+A teacher's method is a reference to be followed exactly in reference tests, not a ceiling. The agent's own strategies carry its name, need no quote, and are judged by the same criteria.
 
-The external model provider can change without losing persisted knowledge, audit history or experiment lineage.
+## Sections
 
-## Library schema (conceptual)
+| Section | Purpose |
+| --- | --- |
+| نظرة عامة · Overview | Agent state, data state, progress after costs, today's work, alerts, mission stages |
+| منصة التداول · Trading Desk | One session on one dark screen: eight jobs, balance, chart, fills and scanner. Live while a session runs, replayable afterwards |
+| الوكيل · Agent | Tasks with their inputs and results, schedules, alerts |
+| الأسواق والمنصات · Markets & Platforms | Connection health, instruments, data incidents, calendars |
+| الفرص والمراقبة · Opportunities & Watchlists | Opportunities with their evidence, watchlist, sessions, decision log |
+| المحفظة والمخاطر · Portfolio & Risk | Paper accounts, positions, orders, cash ledger, limits, emergency stop |
+| المكتبة · Knowledge Library | Sources, lessons, rules, exceptions, conflicts, coverage |
+| الاستراتيجيات · Strategies | Versions, family tree, comparison, discovery, going back |
+| الاختبارات والأداء · Testing & Performance | Experiments, hidden cases, mistakes, frozen data, success criteria |
+| الإعدادات · Settings | Quick Connect, budget, language, audit log, erasing the sandbox |
 
-- Source: title, author, origin URL/upload, rights, provenance, checksum and version.
-- Lesson: exact source references, Arabic transcript, topic, revision and accessibility status.
-- Knowledge unit: type (rule, exception, observation, hypothesis), definition, prerequisites, evidence offsets, confidence and review state.
-- Strategy: associated rule versions, assumptions and research status.
-- Experiment: dataset snapshot, symbols, timeframe, code hash, parameters, fees, slippage, chronological train/test split, metrics and trade evidence.
-- Agent run: mission, task state, tool calls, costs, evidence, approvals and failures.
+## Life of an opportunity
 
-Missing source content must be marked unavailable, never invented or treated as ingested.
+Watched → investigating → qualified, rejected or abstained → paper position → closed or expired. Each change keeps its time, reason and evidence. A decision is saved before its outcome is known.
 
-## Metrics and acceptance
+## Life of a strategy version
 
-**North star:** evidence-supported progress toward a robust, positive *net-of-cost* out-of-sample trading process, not merely a win-rate or an attractive backtest.
+Hypothesis → development tests → independent period → final period (opens once) → paper → approved. It can be rejected or suspended at any point. A version never changes; an edit makes a new one linked to its parent. Beating a losing reference is not enough: the result must be positive after costs.
 
-Separate acceptance gates:
-- Knowledge verified: original passage plus explicit rule and reviewed interpretation.
-- Data verified: rights, complete coverage, correct time ordering, quality checks.
-- Experiment verified: independent OOS, realistic fees/slippage, leakage and benchmark controls.
-- Paper trading verified: forward-only shadow decisions and execution reconciliation.
-- Live deployment: separately authorized after risk review; excluded from initial release.
+## Numbers
 
-Display gate progress rather than an invented global percentage when no scoring framework is approved.
+- Net after costs comes first, then difference from the reference, largest drawdown, sample, period and how it was measured. Historical and paper results are never added together.
+- A zero is a real count. A dash means not available.
+- "Readiness stages completed" counts preparation and says nothing about profit.
+- Currencies are added only with a rate, its date and its source.
 
-## UI states
+## Outside this release
 
-Every integration displays one of: **not configured**, **connected**, **syncing**, **partial**, **error**, **verified**. Empty states must never show made-up trades, P/L or market prices.
-
-## Initial release criteria
-
-Responsive RTL layout, real navigation, accessible components, accurate empty states, basic library CRUD with provenance, agent activity log and settings design. Live providers and trading actions are disabled until explicitly configured and verified.
+Orders with real money, automatic changes to real strategies, and any claim of mastery or profit without original sources and real data.
