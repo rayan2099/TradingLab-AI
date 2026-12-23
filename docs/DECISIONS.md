@@ -27,9 +27,12 @@
 | Only the foundation can support the baseline, and the database enforces it | Complementary knowledge cannot slip into the reference method | A RAY idea needs its own strategy |
 | Retrieval, confirmed delivery and use are three records | "The agent read it" is easy to claim and hard to prove | One extra step for the agent after each retrieval |
 | A study permission is separate from a trading permission | Reading lessons is not a licence to act on them | Two decisions for the owner |
+| The desk names eight jobs of one engine and says so on the page | Eight characters could be read as eight AI models | Less of a show than the reference video |
+| The desk shows one market at a time | Riyals and dollars cannot be added | The market is chosen at the top |
+| The desk replays from stored records in the browser | Replaying must not run or change anything | A session with no records has nothing to show |
 
 ## Not received
 
-- The two visual references named in the brief did not reach the development environment. The written description was followed.
+- The two visual references named in the brief did not reach the development environment. The written description was followed. The trading desk follows a recording the owner sent later.
 - The addendum v2.3 mentions brief v2.2, which was not received. The work follows v2.1 plus the addendum.
 - The Lesson Import V2.4 document was not received. The work follows the review's one-line description of it: bulk import, media and visual references.

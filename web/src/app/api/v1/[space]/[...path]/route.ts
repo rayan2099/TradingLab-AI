@@ -4,6 +4,7 @@ import { runAction } from '@/lib/actions';
 import { connections, impact, sessionReadiness } from '@/lib/connect';
 import { ApiError, asUser } from '@/lib/db';
 import { DETAILS } from '@/lib/details';
+import { desk } from '@/lib/desk';
 import { exportCsv } from '@/lib/export';
 import { collections, retrievals, studyAccess } from '@/lib/library';
 import { fail, isSpace, readJson, requireUser, sameOrigin } from '@/lib/http';
@@ -36,6 +37,7 @@ export async function GET(req: Request, { params }: P) {
         if (!Object.hasOwn(parts, part)) throw new ApiError(404, 'page.not_found');
         return NextResponse.json(await parts[part as keyof typeof parts](), { headers: { 'Cache-Control': 'private, no-store' } });
       }
+      if (what === 'desk') return NextResponse.json(await desk(db, space, filters), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'library') return NextResponse.json(await collections(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'list') return NextResponse.json(await list(db, space, key, args));
       if (what === 'export') {

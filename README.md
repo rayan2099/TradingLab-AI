@@ -8,9 +8,9 @@ One agent works across several markets and platforms. It keeps knowledge with it
 
 > **What is proven so far:** the software works with synthetic markets and simulated providers. No real provider or real market data has been used, and the private lessons were read only by synthetic agents, so nothing here shows that the method is profitable or that the agent has mastered it. See [the capability matrix](docs/CAPABILITIES.md).
 
-| Overview | Opportunity |
-| --- | --- |
-| ![Overview in Arabic](docs/screenshots/overview-ar.png) | ![Opportunity in English](docs/screenshots/opportunity-en.png) |
+| Trading desk | Overview | Opportunity |
+| --- | --- | --- |
+| ![Trading desk in English](docs/screenshots/desk-en.png) | ![Overview in Arabic](docs/screenshots/overview-ar.png) | ![Opportunity in English](docs/screenshots/opportunity-en.png) |
 
 ## Run it
 

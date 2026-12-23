@@ -5,6 +5,7 @@ import { T, act, fullSandbox, get, noOverflow, rid, signUp, taskDone } from './h
 
 const PAGES = [
   'overview',
+  'desk',
   'measure',
   'agent',
   'agent?tab=tasks',

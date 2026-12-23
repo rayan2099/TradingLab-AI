@@ -1,0 +1,74 @@
+import 'server-only';
+import type { DeskData } from '@/components/desk-state';
+import type { Q } from './db';
+import type { Space } from './http';
+
+const WATCH = 16; // symbols on the desk, by the session's own order
+const WARM = 40; // earlier bars, so that averages are formed when the session opens
+
+/** One session of one market with everything recorded in it. The page works out the picture at any moment from these
+ *  records and never shows one before its time. Read only: the desk cannot place or change anything. */
+export async function desk(q: Q, space: Space, f: { market?: string; run?: string }): Promise<DeskData> {
+  const markets = await q<DeskData['markets'][number]>(
+    `select distinct e.id, e.name_ar, e.name_en from session_runs r join exchanges e on e.id = r.exchange_id where r.space = $1 and r.account_id is null order by e.id`,
+    [space],
+  );
+  const runs = await q(
+    `select r.id, r.exchange_id, r.session_date::text date, r.mode, r.status, r.phase, r.speed, extract(epoch from r.opens_at)::float8 opens, extract(epoch from r.closes_at)::float8 closes,
+       extract(epoch from r.clock)::float8 clock, e.currency, e.tz, e.name_ar, e.name_en, e.synthetic, b.display_name runner
+     from session_runs r join exchanges e on e.id = r.exchange_id left join agent_run_attribution b on b.run_id = r.id
+     where r.space = $1 and r.account_id is null and ($2::text is null or r.exchange_id = $2) and ($3::text is null or r.id::text = $3)
+     order by r.status in ('running', 'paused') desc, r.created_at desc limit 1`,
+    [space, f.market || null, f.run || null],
+  );
+  const run = runs[0];
+  if (!run) return { markets, run: null, base: 0, symbols: [], bars: {}, positions: [], orders: [], events: [], decisions: [] } as DeskData;
+  const symbols = await q<{ id: string }>(
+    `select i.id, i.symbol, i.name_ar, i.name_en, w.state, w.reason, w.params, w.priority, extract(epoch from w.updated_at)::float8 at from watch_items w join instruments i on i.id = w.instrument_id
+     where w.run_id = $1 order by exists (select 1 from opportunities o where o.run_id = w.run_id and o.instrument_id = w.instrument_id) desc, w.priority limit ${WATCH}`,
+    [run.id],
+  );
+  const found = await q<{ i: string; b: number[] }>(
+    `select z.i, json_build_array(z.t, z.a, z.o, z.h, z.l, z.c, z.v) b from (
+       select x.*, count(*) filter (where x.t < $3) over (partition by x.i order by x.t desc rows unbounded preceding) back from (
+         select distinct on (c.instrument_id, c.open_ts) c.instrument_id i, extract(epoch from c.open_ts)::float8 t, extract(epoch from c.arrived_at)::float8 a, c.o, c.h, c.l, c.c, c.v
+         from candles c left join routes r on r.exchange_id = $5 and r.owner_id = c.owner_id and r.space = c.space and r.mode = 'any'
+         where c.instrument_id = any($1::uuid[]) and c.tf = '5m' and c.open_ts >= to_timestamp($3) - interval '6 days' and c.close_ts <= to_timestamp($2) and c.arrived_at <= to_timestamp($4) and c.c is not null
+         order by c.instrument_id, c.open_ts, (c.connection_id = r.primary_id) desc) x) z
+     where z.t >= $3 or z.back <= ${WARM} order by z.i, z.t`,
+    [symbols.map((s) => s.id), Math.min(Number(run.closes), Number(run.clock)), run.opens, run.clock, run.exchange_id],
+  );
+  const bars: Record<string, number[][]> = {};
+  for (const x of found) (bars[x.i] ??= []).push(x.b);
+  const positions = await q(
+    `select p.id, p.instrument_id i, i.symbol, p.opportunity_id opp, p.qty, p.entry, p.stop, p.target, p.last_price last, p.net, p.exit, p.exit_reason, extract(epoch from p.opened_at)::float8 opened, extract(epoch from p.closed_at)::float8 closed,
+       coalesce((select sum(o.fee) from orders o where o.opportunity_id = p.opportunity_id and o.side = 'buy' and o.status = 'filled'), 0) fee
+     from positions p join accounts a on a.id = p.account_id join instruments i on i.id = p.instrument_id join opportunities o on o.id = p.opportunity_id
+     where p.space = $1 and a.purpose = 'main' and i.exchange_id = $3 and (o.run_id = $2 or p.exit_run_id = $2 or p.closed_at is null and p.opened_at < to_timestamp($4)) order by p.opened_at`,
+    [space, run.id, run.exchange_id, run.opens],
+  );
+  const orders = await q(
+    `select o.id, o.instrument_id i, i.symbol, o.opportunity_id opp, o.side, o.qty, o.status, o.reason, o.price, o.fee, extract(epoch from o.requested_at)::float8 requested, extract(epoch from o.filled_at)::float8 done
+     from orders o join accounts a on a.id = o.account_id join instruments i on i.id = o.instrument_id where a.purpose = 'main' and (o.opportunity_id in (select id from opportunities where run_id = $1) or o.opportunity_id in (select opportunity_id from positions where exit_run_id = $1))
+     order by o.requested_at, o.created_at`,
+    [run.id],
+  );
+  const events = await q(
+    `select i.symbol, o.id opp, v.state, v.reason, v.params, extract(epoch from v.at)::float8 at from opportunity_events v join opportunities o on o.id = v.opportunity_id join instruments i on i.id = o.instrument_id
+     where o.run_id = $1 order by v.at, v.created_at`,
+    [run.id],
+  );
+  const decisions = await q(
+    `select d.instrument_id i, i.symbol, d.opportunity_id opp, d.verdict, d.reason, d.params, d.evidence, extract(epoch from coalesce(d.decided_at, d.cutoff))::float8 at from decisions d join instruments i on i.id = d.instrument_id
+     where d.run_id = $1 and d.track = 'active' order by d.cutoff, d.created_at`,
+    [run.id],
+  );
+  // what the account was worth when this session opened
+  const [b] = await q<{ base: number }>(
+    `select coalesce((select sum(l.amount) from ledger l where l.account_id = a.id and l.kind in ('deposit', 'withdrawal')), 0)
+       + coalesce((select sum(p.net) from positions p where p.account_id = a.id and p.closed_at < to_timestamp($3) and p.exit_run_id is distinct from $4), 0) base
+     from accounts a where a.space = $1 and a.exchange_id = $2 and a.purpose = 'main'`,
+    [space, run.exchange_id, run.opens, run.id],
+  );
+  return { markets, run, base: Number(b?.base ?? 0), symbols, bars, positions, orders, events, decisions } as DeskData;
+}

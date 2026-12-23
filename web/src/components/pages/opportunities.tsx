@@ -156,6 +156,11 @@ export function SessionPage({ id }: { id: string }) {
             }
           >
             <Badge v={s.status} k="status" live={s.status === 'running'} />
+            {!s.account_id && (
+              <A to={`desk?run=${id}&market=${s.exchange_id}`} className="btn">
+                {t('desk.open_here')}
+              </A>
+            )}
             {s.status === 'running' && (
               <button className="btn" disabled={busy} onClick={() => act('session.control', { id, op: 'pause' })}>
                 {t('op.pause')}

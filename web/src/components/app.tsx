@@ -10,19 +10,22 @@ import { AgentPage, TaskPage } from './pages/agent';
 import { LibraryPage, ItemPage, SourcePage } from './pages/library';
 import { ConnectionsPage } from './pages/connections';
 import { ConnectionPage, MarketsPage } from './pages/markets';
+import { DeskPage } from './pages/desk';
 import { MeasurePage, OverviewPage } from './pages/overview';
 import { OpportunitiesPage, OpportunityPage, SessionPage } from './pages/opportunities';
 import { PortfolioPage, SettingsPage } from './pages/portfolio';
 import { ObservationPage, StrategiesPage, StrategyPage } from './pages/strategies';
 import { CasePage, ExperimentPage, TestingPage } from './pages/testing';
 
-export const NAV = ['overview', 'agent', 'agents-performance', 'markets', 'opportunities', 'portfolio', 'library', 'strategies', 'testing', 'settings'];
+export const NAV = ['overview', 'desk', 'agent', 'agents-performance', 'markets', 'opportunities', 'portfolio', 'library', 'strategies', 'testing', 'settings'];
 
 function route(path: string[]) {
   const [a, b, c] = path;
   switch (path.length === 1 ? a : `${a}/*`) {
     case 'overview':
       return <OverviewPage />;
+    case 'desk':
+      return <DeskPage />;
     case 'measure':
       return <MeasurePage />;
     case 'agent':
@@ -132,7 +135,7 @@ function Frame({ path, children }: { path: string[]; children: React.ReactNode }
       <a className="skip" href="#main">
         {t('ui.skip')}
       </a>
-      <div className="frame">
+      <div className={`frame ${path[0] === 'desk' ? 'night' : ''}`}>
         <aside className={`side ${open ? 'open' : ''}`} onClick={(e) => (e.target as HTMLElement).closest('a') && setOpen(false)}>
           <div className="head">
             <Link href={`/${ctx.space}/overview`} className="brand" aria-label="TradingLab AI">
