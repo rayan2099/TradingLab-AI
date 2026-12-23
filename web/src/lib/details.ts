@@ -1,6 +1,7 @@
 import 'server-only';
 import { ApiError, type Q } from './db';
 import type { Space } from './http';
+import { connected } from './library';
 import { list } from './resources';
 
 type Row = Record<string, unknown>;
@@ -71,7 +72,7 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
       'select distinct c.id, c.name_ar strategy_ar, c.name_en strategy_en, c.version strategy_version, c.stage, c.scope from strategy_rules r join knowledge_versions v on v.id = r.knowledge_version_id join strategy_current c on c.id = r.strategy_version_id where v.item_id = $1',
       [id],
     );
-    return { item, versions, attempts, strategies };
+    return { item, versions, attempts, strategies, connected: await connected(q, space, id) };
   },
   connection: async (q, space, id) => {
     const connection = need(await q('select * from connections where id = $1 and space = $2', [id, space]));

@@ -85,11 +85,13 @@ describe('stored codes', () => {
       ]);
   });
   it('names every reason, test and failure of an agent', () => {
-    const reasons = all(/"((?:agent|compare)\.[a-z_]+)"/g, worker.replaceAll(/"agent\.(assess|session|resume|compare)"/g, ''));
+    const reasons = all(/"((?:agent|compare|knowledge)\.[a-z_]+)"/g, worker.replaceAll(/"agent\.(assess|session|resume|compare|study|library)"/g, ''));
     const failed = all(/(?:yield |return \[)"([a-z_]+)"/g, read('../worker/tradinglab', /capabilities\.py$/));
     expect([reasons.length > 20, failed.length > 24]).toEqual([true, true]);
     expect(reasons.filter((c) => !known(`reason.${c}`))).toEqual([]);
     expect([...failed, 'support_wrong', 'contradiction_missed', 'missing_not_stated'].filter((c) => !known(`cap_fail.${c}`))).toEqual([]);
+    const misread = all(/append\("([a-z_]+)"\)/g, read('../worker/tradinglab', /library_test\.py$/));
+    expect([misread.length, misread.filter((c) => !known(`ltest_fail.${c}`))]).toEqual([6, []]);
     expect(['learn', 'observe', 'reason', 'discover', 'verify'].filter((c) => !known(`capability.${c}`))).toEqual([]);
   });
   it('explains every connection outcome and gives one next step', () => {

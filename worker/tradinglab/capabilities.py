@@ -186,7 +186,7 @@ def _discover(rnd, lesson):
             {"base": lesson["version_id"], "hash": dsl.spec_hash(base)})
 
 
-def _discover_score(x, r):
+def variation_errors(x, r):
     s = r.get("spec")
     try:
         ok = isinstance(s, dict) and "combine" not in s and s.get("tf") == "15m" and bool(dsl.validate(s))
@@ -245,7 +245,7 @@ def _verify_score(x, r):
         yield "risk_limit_ignored"
 
 
-TESTS = {"learn": (_learn, _learn_score), "observe": (_observe, _observe_score), "reason": (_reason, _reason_score), "discover": (_discover, _discover_score), "verify": (_verify, _verify_score)}
+TESTS = {"learn": (_learn, _learn_score), "observe": (_observe, _observe_score), "reason": (_reason, _reason_score), "discover": (_discover, variation_errors), "verify": (_verify, _verify_score)}
 
 
 def build(kind: str, seed: str, lesson: dict):

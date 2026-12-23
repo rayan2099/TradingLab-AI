@@ -15,13 +15,13 @@ cd web && npx playwright install chromium && npx playwright test
 
 `E2E_CHROMIUM` uses a browser you already have. `SHOTS=/some/folder` saves screenshots.
 
-## Results on 2026-12-22 («مختبر محليًا»)
+## Results on 2026-12-23 («مختبر محليًا»)
 
 | Check | Result |
 | --- | --- |
-| Worker tests | 204 of 204 passed: the earlier 174, plus 30 for agents |
+| Worker tests | 246 of 246 passed: the earlier 204, plus 42 for the shared library |
 | Website unit tests, type check, lint, format, build | 26 of 26 passed, no errors |
-| Browser tests, desktop and mobile, started with `scripts/local.sh` | 64 of 64 passed: the earlier 58, plus 6 for agents |
+| Browser tests, desktop and mobile, started with `scripts/local.sh` | 70 of 70 passed: the earlier 64, plus 6 for the shared library |
 | Connection kept after stopping and starting the website and the worker | Checked by hand: the state stayed "ready" and a new session read its prices from it |
 
 These prove how the software behaves with simulators and local data. They do not prove that a real provider answers the same way, or that any strategy makes money.
@@ -49,6 +49,7 @@ These prove how the software behaves with simulators and local data. They do not
 | Quick Connect: key path, sign-in cancelled then allowed, unsuitable provider, wrong key, used-up quota, outage, failed replacement, disconnect, no secret in replies or browser storage, private addresses and other domains refused | `web/e2e/connect.spec.ts`, `worker/tests/test_connect.py` |
 | Lesson import: many files with a result each, repeats add nothing, subtitles keep their times, old encodings, pictures and recordings | `lessons.spec.ts` "many files" and "pictures", `web/tests/lesson-file.test.ts` |
 | Agents: same tests for all, permission at every step, fair comparison, permanent history | [AGENT_RUNTIME.md](AGENT_RUNTIME.md#release-checks) |
+| Shared library: complete and repeatable import, archive kept out, access that ends inside an open session, two agents by task, API and MCP, the library test and seven ways to fail it | `worker/tests/test_study.py`, `test_lesson_access.py`, `web/e2e/library.spec.ts`, [KNOWLEDGE.md](KNOWLEDGE.md) |
 | Written assignments: every suggested wording runs, an unclear one starts nothing and can be reworded | `lessons.spec.ts` "written assignments", `test_corrections.py` |
 
 ## Independent review of PR #1

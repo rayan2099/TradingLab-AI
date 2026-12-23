@@ -31,3 +31,8 @@ playwright-report/
 .local/
 .ruff_cache/
 *.egg-info/
+
+# Private lessons never enter this repository
+*.sqlite
+*.sqlite3
+/private/

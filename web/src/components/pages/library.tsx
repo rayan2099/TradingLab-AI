@@ -23,6 +23,7 @@ import {
   type Row,
 } from '../core';
 import { List, Plain, Tabs } from '../table';
+import { Connected, SharedLibrary } from './shared-library';
 import { IMAGE_FILES, RECORDINGS, TEXT_FILES, clock, decode, ext, readLesson, stem } from '@/lib/lesson-file';
 
 const KINDS = ['lesson', 'concept', 'rule', 'exception', 'hypothesis'];
@@ -35,7 +36,8 @@ export function LibraryPage() {
   return (
     <>
       <PageHead title={t('nav.library')} sub={t('library.sub')} />
-      <Tabs tabs={['sources', ...KINDS, 'conflicts', 'coverage']} dict="library_tab" />
+      <Tabs tabs={['sources', 'shared', ...KINDS, 'conflicts', 'coverage']} dict="library_tab" />
+      {tab === 'shared' && <SharedLibrary />}
       {tab === 'sources' && (
         <>
           <Fold k="source.add" open={sp.get('add') === '1'}>
@@ -761,6 +763,7 @@ export function ItemPage({ id }: { id: string }) {
             </Card>
           )}
           {c.quiz?.length > 0 && <Quiz key={v.id} v={v} attempts={d.attempts} />}
+          <Connected c={d.connected} />
           <Card title={t('item.review')}>
             {latest && (
               <div className="row">

@@ -23,6 +23,7 @@ from .model import ModelUnavailable
 from .providers import utc
 
 RULES = "builtin:rules"
+STUDY_TOOLS = ["knowledge_search", "knowledge_get", "knowledge_list", "knowledge_confirm", "study_finish"]   # none of them can trade
 LESSON_LIMIT = 24000    # characters of lesson text in one question; cited passages always come first
 ANSWER_LIMIT = 60       # seconds a live answer may take before it is too late to act on
 COMPARE_SPEED = 100000
@@ -82,7 +83,7 @@ def lesson_of(c, o, b: dict) -> dict:
 
 def identify(b: dict, a, runtime: str) -> dict:
     """Key, fingerprint and manifest. Anything that could change what the agent does changes the fingerprint. No secret is part of it."""
-    manifest = {"runtime": runtime, "provider": a.name, "model": a.model, "prompt": runtimes.prompt_hash(), "tools": [], "knowledge": b["knowledge"], "strategy_version_id": str(b["strategy"]["id"]),
+    manifest = {"runtime": runtime, "provider": a.name, "model": a.model, "prompt": runtimes.prompt_hash(), "tools": STUDY_TOOLS, "knowledge": b["knowledge"], "strategy_version_id": str(b["strategy"]["id"]),
                 "risk": digest([b["limits"], b["main"]["costs"]]), "engine": dsl.ENGINE_VERSION}
     return {"agent_key": f"connection:{a.connection_id}" if a.connection_id else a.name, "display_name": a.label, "version_key": digest(manifest)[:24], "manifest": manifest}
 

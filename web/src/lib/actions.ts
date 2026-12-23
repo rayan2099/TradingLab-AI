@@ -5,6 +5,7 @@ import { act, day, id, market, one, opt, owned, requestId, sandboxOnly, task, te
 import { CONNECT_ACTIONS } from './connect';
 import { ApiError } from './db';
 import { webhookSecret } from './auth';
+import { LIBRARY_ACTIONS } from './library';
 import { imageType, readLesson } from './lesson-file';
 import { CRITERIA, LIMITS, ranged, simpleSpec, specDiff, stable, type Spec } from './spec';
 
@@ -121,6 +122,7 @@ async function newVersion(
 
 export const ACTIONS: Record<string, Action> = {
   ...CONNECT_ACTIONS,
+  ...LIBRARY_ACTIONS,
   /* ---------------------------------------------------------------- agents */
   // The database checks the evidence again and orders this against running agent steps (tl.check_permission).
   'agent.permission': act(z.object({ id, active: z.boolean(), previous: id.nullable() }), async (c, i) => {
@@ -840,6 +842,9 @@ export async function runAction(c: Ctx, name: string, raw: unknown) {
             'provider_key',
             'speed',
             'kind',
+            'collection',
+            'rights',
+            'count',
             'role',
             'mode',
             'channel',

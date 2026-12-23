@@ -5,6 +5,7 @@ import { connections, impact, sessionReadiness } from '@/lib/connect';
 import { ApiError, asUser } from '@/lib/db';
 import { DETAILS } from '@/lib/details';
 import { exportCsv } from '@/lib/export';
+import { collections, retrievals, studyAccess } from '@/lib/library';
 import { fail, isSpace, readJson, requireUser, sameOrigin } from '@/lib/http';
 import { coverage, measures, overview, performance, readiness, shell } from '@/lib/overview';
 import { list } from '@/lib/resources';
@@ -27,12 +28,15 @@ export async function GET(req: Request, { params }: P) {
           report: () => agentReport(db, space, filters),
           history: () => agentHistory(db, space, filters),
           access: () => agentAccess(db, space),
+          study: () => studyAccess(db, space),
+          retrievals: () => retrievals(db, space, filters),
           log: async () => ({ rows: await accessHistory(db, space, filters.before) }),
         };
         const part = key ?? 'report';
         if (!Object.hasOwn(parts, part)) throw new ApiError(404, 'page.not_found');
         return NextResponse.json(await parts[part as keyof typeof parts](), { headers: { 'Cache-Control': 'private, no-store' } });
       }
+      if (what === 'library') return NextResponse.json(await collections(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'list') return NextResponse.json(await list(db, space, key, args));
       if (what === 'export') {
         const { rows } = await list(db, space, key, { ...args, page: 1, size: 5000 });

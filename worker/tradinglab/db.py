@@ -15,6 +15,7 @@ def _dump(o):
 
 set_json_dumps(_dump)
 J = Jsonb
+LISTS = {("experiments", "version_ids"), ("agent_studies", "citation_ids"), ("agent_library_tests", "passed")}   # columns that hold a plain list, not JSON
 
 
 def connect(url: str | None = None) -> psycopg.Connection:
@@ -33,7 +34,7 @@ def rows(c, sql, *a):
 def insert(c, table: str, conflict: str = "", **v):
     """Insert one row and return it, or None when the conflict clause skipped it."""
     cols = ", ".join(v)
-    vals = [J(x) if isinstance(x, (dict, list)) and not (isinstance(x, list) and table == "experiments" and k == "version_ids") else x for k, x in v.items()]
+    vals = [J(x) if isinstance(x, (dict, list)) and (table, k) not in LISTS else x for k, x in v.items()]
     return c.execute(f"insert into tl.{table} ({cols}) values ({', '.join(['%s'] * len(v))}) {conflict} returning *", vals).fetchone()
 
 

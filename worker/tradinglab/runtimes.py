@@ -26,12 +26,23 @@ PROMPTS = {
               "\"claims\":{\"average_close\":\"true\", \"false\" or \"unknown\", checked on the candles you may use,\"news_effect\":same},\"max_qty\":the largest order whose loss at the stop stays within risk_pct of equity: (equity*risk_pct/100-2*min_fee)/(entry-stop_exit+(entry+stop)*fee_bps/10000)}, where entry and stop_exit include slippage.",
     "decide": "Judge the last candle of every item by `rules`, using the lesson `passages`. Reply {\"answers\":[{\"symbol\":..,\"verdict\":qualified, wait, reject or abstain,\"reason\":one of `reasons`,\"candle\":open time of the candle you judged,\"passages\":[ids you relied on],\"note\":one short sentence}]}, one answer per item. "
               "Stop, target, size and risk are set by the host.",
+    "study": "Study the owner's approved excerpts to answer `question`. You can only use the listed `tools`, one per reply; `log` shows what you did and `excerpts` holds the text you received. Every entry in `confirm` asks you to repeat `words` words of that excerpt, starting at word `from_word` (words are separated by spaces, the first is 1), exactly as written. "
+             "Reply {\"confirm\":[{\"receipt_id\":..,\"words\":\"..\"} for every entry in `confirm`],\"call\":{\"name\":tool,\"arguments\":{..}}}. End before steps_left runs out with the tool study_finish: say in `summary` what the excerpts state and what they leave open, and cite only excerpts that you confirmed. "
+             "Its optional `strategy` is one variation of the baseline in this shape: {\"baseline_id\":..,\"replaces_baseline\":false,\"spec\":complete strategy within allowed_conditions,\"mechanism\":why it might work,\"reject_if\":{\"metric\":one of metrics,\"is\":\"below\" or \"above\",\"value\":number},\"uses_periods\":[\"development\"],\"attributed_to\":\"agent\"}.",
+    "library": "Each entry in `clues` holds a few words from inside one approved excerpt. If phase is find, reply {\"queries\":{clue id: the search text that should find it, at most 200 characters}}. Search matches words in Arabic or English. If phase is answer, `excerpts` holds what your searches returned. "
+               "Reply {\"confirm\":[{\"receipt_id\":..,\"words\":..} for every entry in `confirm`: repeat `words` words of that excerpt from word `from_word`, words separated by spaces, the first is 1, exactly as written],\"answers\":[{\"id\":clue id,\"citation_id\":the excerpt that holds the words,"
+               "\"title\":its title from `titles`,\"role\":\"foundation\" or \"complementary\",\"answer\":the one of the clue's `options` that the excerpt states: for depends_on an entry it says it depends on, for limited_by the qualification that limits it}],"
+               "\"verdicts\":[one of qualified, wait, reject, abstain for the last candle of each of `examples`, judged by `rules`]}. wait: a trigger condition is not met. reject: the triggers are met and another condition is not. abstain: data that a condition needs is missing.",
 }
 REASONS = {"qualified": ("all_conditions_met",), "wait": ("trigger_not_met",), "reject": ("condition_failed",), "abstain": ("data.bars", "data.volume", "data.context", "data.history")}
 
 
 def prompt_hash() -> str:
     return hashlib.sha256((BASE + capabilities.canonical(PROMPTS)).encode()).hexdigest()
+
+
+def _repeat(excerpts, f):
+    return {"receipt_id": f["receipt_id"], "words": " ".join(excerpts[f["citation_id"]]["text"].split()[f["from_word"] - 1:f["from_word"] - 1 + f["words"]])}
 
 
 class Synthetic:
@@ -113,6 +124,38 @@ class Synthetic:
             verdict, reason = self._judge(p["rules"], x["bars"], x["daily"], strict=True)
             out.append({"symbol": x["symbol"], "verdict": verdict, "reason": reason, "candle": x["bars"][-1][0], "passages": cited, "note": ""})
         return {"answers": out}
+
+    def _library(self, p, images):
+        """Finds text by its words and copies what stands beside it."""
+        if p["phase"] == "find":
+            return {"queries": {x["id"]: x["words"][:200] for x in p["clues"]}}
+        by, answers = {x["citation_id"]: x for x in p["excerpts"]}, []
+        for q in p["clues"]:
+            x = next((e for e in p["excerpts"] if q["words"] in " ".join(e["text"].split())), None)
+            if x:
+                answers.append({"id": q["id"], "citation_id": x["citation_id"], "title": x["title_ar"], "role": "foundation" if x["collection"] in (None, "AA") else "complementary", "answer": next((o for o in q["options"] if o in x["text"]), None)})
+        return {"confirm": [_repeat(by, f) for f in p["confirm"]], "answers": answers, "verdicts": [self._judge(p["rules"], e["bars"], e["daily"])[0] for e in p["examples"]]}
+
+    def _study(self, p, images):
+        """Reads by rule and understands nothing: it shows that the text arrives, not that a lesson was learned."""
+        by, out = {x["citation_id"]: x for x in p["excerpts"]}, {}
+        out["confirm"] = [_repeat(by, f) for f in p["confirm"] if f["citation_id"] in by]
+        calls = [x for x in p["log"] if x["tool"] in ("knowledge_search", "knowledge_get", "knowledge_list")]
+        strict = self.volume_factor > 1
+        if not calls:   # one agent asks, the other reads from the start
+            out["call"] = {"name": "knowledge_list", "arguments": {"offset": 0}} if strict else {"name": "knowledge_search", "arguments": {"query": p["question"][:200]}}
+        elif len(calls) == 1 and by:
+            out["call"] = {"name": "knowledge_list", "arguments": {"offset": calls[0]["next_offset"]}} if calls[0].get("next_offset") else {"name": "knowledge_get", "arguments": {"citation_id": next(iter(by))}}
+        else:
+            base = p["baseline"]["spec"]
+            extra = {"id": "calm", "role": "confirm", "type": "calm_range", "n": 8, "max_pct": 6} if strict else {"id": "strong_close", "role": "confirm", "type": "strong_close", "min": 0.6}
+            idea = {"baseline_id": p["baseline"]["id"], "replaces_baseline": False, "spec": base | {"conditions": [*base["conditions"], extra]}, "attributed_to": "agent", "uses_periods": ["development"], "reject_if": {"metric": "net_return_pct", "is": "below", "value": 0},
+                    "mechanism": "A quiet range before the move may leave more room after it." if strict else "A close near the high may show that buyers held the move to the end of the candle."}
+            names = ", ".join(dict.fromkeys(x["code"] or x["title_en"] or x["title_ar"] for x in by.values()))
+            out["call"] = {"name": "study_finish", "arguments": {"summary": f"Synthetic agent. Received {len(by)} excerpts: {names}."[:2000], "citation_ids": sorted(by)} | ({} if any(x.get("id") == extra["id"] for x in base["conditions"]) else {"strategy": idea})}
+            if not by:
+                out["call"] = {"name": "knowledge_list", "arguments": {"offset": 0}}
+        return out
 
 
 SYNTHETIC = {   # invented identities with a different temperament, so that a comparison has something to show

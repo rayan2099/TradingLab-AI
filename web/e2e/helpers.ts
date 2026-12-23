@@ -13,10 +13,12 @@ export async function signUp(page: Page, lang: Lang = 'ar') {
   if (lang === 'en') await page.getByRole('button', { name: 'English' }).click();
   const t = T(lang);
   await page.getByRole('button', { name: t('auth.to_signup') }).click();
-  await page.locator('input[name=email]').fill(`e2e-${randomUUID()}@example.test`);
+  const email = `e2e-${randomUUID()}@example.test`;
+  await page.locator('input[name=email]').fill(email);
   await page.locator('input[name=password]').fill('long-enough-1');
   await page.getByRole('button', { name: t('auth.signup'), exact: true }).click();
   await page.waitForURL('**/work/overview');
+  return email;
 }
 export const get = async (page: Page, path: string): Promise<Json> => {
   const r = await page.request.get(`/api/v1/${path}`);

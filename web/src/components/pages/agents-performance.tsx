@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { mountReport } from '../../../agent-report/report.js';
+import { AgentLessons } from './agent-lessons';
 import { A, Badge, Card, Empty, Facts, Fold, Form, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
 
 const SYNTHETIC = ['atlas', 'cedar'];
@@ -17,6 +18,7 @@ export function AgentsPerformancePage() {
           <>
             <Access checks={d.checks} />
             <Test models={d.models} />
+            <AgentLessons />
             <Use checks={d.checks} schedules={d.schedules} />
             {d.tasks.length > 0 && <Recent tasks={d.tasks} />}
             <Fold k="agents.log" lazy>

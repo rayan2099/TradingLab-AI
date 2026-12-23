@@ -23,6 +23,10 @@
 | An agent can only be stricter than the accepted rules | A model cannot argue its way past them | It cannot act on an idea before that idea is an accepted version |
 | No substitute when an agent loses its permission | A result must belong to the agent named beside it | A scheduled session may not run; an alert says so |
 | The first complete session of a date counts in a comparison | Repeats cannot improve a result | A bad first run stays |
+| Archived messages and supervisory decisions are not imported | What is not in the database cannot leak to an agent | They are read in the owner's own file |
+| Only the foundation can support the baseline, and the database enforces it | Complementary knowledge cannot slip into the reference method | A RAY idea needs its own strategy |
+| Retrieval, confirmed delivery and use are three records | "The agent read it" is easy to claim and hard to prove | One extra step for the agent after each retrieval |
+| A study permission is separate from a trading permission | Reading lessons is not a licence to act on them | Two decisions for the owner |
 
 ## Not received
 

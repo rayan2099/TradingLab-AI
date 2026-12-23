@@ -16,7 +16,7 @@ The questions differ each time, the answer key never leaves the worker, and an e
 
 ## From test to order
 
-1. **Version.** The fingerprint covers provider, model, prompt, tools, engine, lesson and rules, and risk limits. When any of them changes, it is another version and needs its own tests.
+1. **Version.** The fingerprint covers provider, model, prompt, tools (the study tools included), engine, lesson and rules, and risk limits. When any of them changes, it is another version and needs its own tests.
 2. **Permission.** Only the signed-in owner grants or withdraws it, on the Agents Performance page. It holds for one version, one market, one workspace and its own paper account. A comparison or "Select for review" never grants anything. A newer test ends the earlier permission.
 3. **Session.** Start, scheduled start, resume, decide, submit and fill each check the permission again under a lock (`agent_contract.checked_action`). The agent is asked outside the database transaction, and everything is checked again before its answer counts.
 4. **Decision.** The agent may refuse what the rules allow. It may not buy what they do not allow: that is recorded as `agent.rule_conflict`. A bad, late or missing answer is stored as an abstention with its reason.
@@ -37,7 +37,7 @@ Add a class to `worker/tradinglab/runtimes.py` with a stable name, an identity a
 ## Limits
 
 - No real provider has been run. Two synthetic agents and a local stand-in for a model server were used.
-- No original lesson was supplied, Lesson 5 included. The "Reasons" test separates watching from entry with the conditions stored for the strategy, not with that lesson.
+- The "Reasons" test separates watching from entry with the conditions stored for the strategy. Reading the shared library has its own permission and test: [KNOWLEDGE.md](KNOWLEDGE.md).
 - Lesson pictures reach the agent as a name and caption. Picture reading is tested with a generated chart.
 - Agents work with single 15-minute strategies. Combined strategies are refused with a clear reason.
 - One worker serves everyone. The built-in rules run first, and an answer over 60 seconds is not acted on in a live session.

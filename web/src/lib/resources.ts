@@ -1,10 +1,19 @@
 import 'server-only';
 import { ApiError, type Q } from './db';
 import type { Space } from './http';
+import { everyWord } from './library';
 
 /** One definition per list. The page table, its total, the summary cards and the export all read this,
  *  so a number on a card always equals the rows it opens. */
-type Resource = { from: string; cols: string; search?: string[]; filters?: Record<string, string>; sort: Record<string, string>; order: string };
+type Resource = {
+  from: string;
+  cols: string;
+  search?: string[];
+  words?: string;
+  filters?: Record<string, string>;
+  sort: Record<string, string>;
+  order: string;
+};
 
 const VERSION_NAME = 'v.name_ar strategy_ar, v.name_en strategy_en, v.version strategy_version';
 export const RESOURCES: Record<string, Resource> = {
@@ -31,6 +40,14 @@ export const RESOURCES: Record<string, Resource> = {
     },
     sort: { title_ar: 'x.title_ar', title_en: 'x.title_en', version_at: 'x.version_at', review: 'x.review' },
     order: 'x.version_at desc',
+  },
+  library: {
+    from: 'library_index x',
+    cols: "x.id, x.item_id, x.kind, x.code, x.collection, x.lesson, x.basis, x.review, x.gap, case when x.kind in ('case', 'experiment') then left(x.title_ar, 300) else x.title_ar end title_ar, case when x.kind in ('case', 'experiment') then left(x.title_en, 300) else x.title_en end title_en",
+    words: 'x.body',
+    filters: { kind: 'x.kind = ?', review: 'x.review = ?', lesson: 'x.lesson = ?', collection: 'x.collection = ?' },
+    sort: { code: 'x.code', review: 'x.review' },
+    order: "x.collection nulls first, array_position(array['lesson', 'rule', 'exception', 'concept', 'case', 'experiment', 'hypothesis'], x.kind), x.code",
   },
   conflicts: {
     from: 'conflicts x join knowledge_versions a on a.id = x.a_version_id join knowledge_items ai on ai.id = a.item_id join knowledge_versions b on b.id = x.b_version_id join knowledge_items bi on bi.id = b.item_id',
@@ -241,6 +258,10 @@ function where(r: Resource, space: Space, a: ListArgs) {
   if (a.q && r.search) {
     args.push(a.q.slice(0, 200));
     parts.push(`(${r.search.map((s) => `position(norm($${args.length}) in norm(${s})) > 0`).join(' or ')})`);
+  }
+  if (a.q?.trim() && r.words) {
+    args.push(a.q.slice(0, 200));
+    parts.push(everyWord(r.words, `$${args.length}`));
   }
   return { sql: parts.join(' and '), args };
 }

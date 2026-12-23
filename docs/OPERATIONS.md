@@ -31,7 +31,7 @@ psql "$ADMIN_URL/postgres" -c 'create database tradinglab_restored'
 pg_restore --exit-on-error -d "$ADMIN_URL/tradinglab_restored" tradinglab.dump
 ```
 
-Restoring on a **new** server also needs the roles `tl_web` and `tl_worker` first: run `create role tl_web login noinherit; create role tl_worker login noinherit;`, then set their passwords. Keep `CONNECTION_KEY` in a separate safe place. A dump without it cannot reveal the saved keys, and cannot use them either.
+Restoring on a **new** server also needs the roles `tl_web` and `tl_worker` first: run `create role tl_web login noinherit; create role tl_worker login noinherit;`, then set their passwords. Keep `CONNECTION_KEY` in a separate safe place. A dump without it cannot reveal the saved keys, and cannot use them either. After a library import a dump holds the private lessons too, so store it as privately as the lessons.
 
 Checked on 2026-12-22 on one server: a dump of a test database with 1,086 decisions, 531 audit entries, 357 tasks and 31 sealed keys was restored, and all counts matched.
 

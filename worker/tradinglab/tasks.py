@@ -4,7 +4,7 @@ import io
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from . import agents, assignments, connect, experiments, model, sessions
+from . import agents, assignments, connect, experiments, library_test, model, sessions, study
 from .db import alert, exchange, insert, one, own, rows
 from .engine import dsl
 from .engine.bars import Bar, aggregate
@@ -403,7 +403,7 @@ def _follow(c, t, cp):
 
 HANDLERS = {"sandbox.seed": h_seed, "connection.test": h_connection, "connection.sign_in": h_sign_in, "connection.signed_in": h_signed_in, "connection.forget": h_forget, "rule.extract": h_extract, "case.decide": h_case, "case.retest": h_case, "candles.import": h_import, "session.start": h_session, "case.build": h_case_build,
             "snapshot.build": h_snapshot, "experiment.run": h_experiment, "strategy.discover": h_discover, "assignment": h_assignment,
-            "agent.assess": agents.h_assess, "agent.session": agents.h_session, "agent.resume": agents.h_resume, "agent.compare": agents.h_compare}
+            "agent.assess": agents.h_assess, "agent.session": agents.h_session, "agent.resume": agents.h_resume, "agent.compare": agents.h_compare, "agent.study": study.h_study, "agent.library": library_test.h_test}
 
 
 def _get(c, t, table, rid):

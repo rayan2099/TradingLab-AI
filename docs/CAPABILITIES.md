@@ -37,9 +37,11 @@ Status words used in every document: **مقترح** proposed · **منفّذ** i
 | --- | --- | --- |
 | Five tests, owner permission and own paper account for every agent | مختبر محليًا | Two synthetic agents and a stand-in model server |
 | Fair comparison and permanent history | مختبر محليًا | Synthetic prices |
+| Shared library: both collections, search in two languages, reading by API and MCP, retrieval history | مختبر محليًا | Imported and read in full from the real files in a throwaway database. The owner's own import and approval are still to do |
+| Library test for every allowed agent | مختبر محليًا | Synthetic agents prove the test works, not that a model understands |
 | A real model as an agent | غير متحقق | Needs your key, its prices and an approved budget |
 
-Details: [AGENT_RUNTIME.md](AGENT_RUNTIME.md).
+Details: [AGENT_RUNTIME.md](AGENT_RUNTIME.md) and [KNOWLEDGE.md](KNOWLEDGE.md).
 
 ## Markets
 
@@ -52,5 +54,5 @@ Details: [AGENT_RUNTIME.md](AGENT_RUNTIME.md).
 
 | Claim | Status | Why |
 | --- | --- | --- |
-| The agent follows the teacher's method | متعذر | No original source was provided. The lesson in the sandbox is invented. |
+| The agent follows the teacher's method | غير متحقق | The transcripts are available, but no real model has read them and no interpretation has an approved measurable rule. |
 | The method is profitable | متعذر | No real market data was provided. Sandbox results are synthetic. |

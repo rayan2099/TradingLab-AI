@@ -16,7 +16,7 @@ Status words: مقترح · منفّذ · مختبر محليًا · متحقق 
 | Checks on GitHub | منفّذ | `.github/workflows/checks.yml` |
 | Running on Supabase | منفّذ | Migrations are ready. The owner chose local for now. |
 | Any real provider | متعذر | Needs the owner's keys or sign-in |
-| Learning from original lessons | متعذر | No source was provided |
+| Learning from original lessons | منفّذ | Imported and read in full by synthetic agents. No real model yet: [KNOWLEDGE.md](KNOWLEDGE.md) |
 | Evidence of profit | متعذر | Needs real market data, then independent and paper periods |
 | Real orders | مقترح | Separate project and separate permission |
 

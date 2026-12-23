@@ -38,7 +38,8 @@ worker/.venv/bin/pip install -q -e worker
 [[ "${1:-}" == "--no-build" ]] || npm --prefix web run build
 
 (cd worker && exec .venv/bin/python -m tradinglab.main) & w=$!
+(cd worker && exec .venv/bin/python -m tradinglab.knowledge_server) & k=$!   # lesson tools for outside agents, this machine only
 (cd web && exec node_modules/.bin/next start -H 127.0.0.1 -p "${PORT:-3000}") & s=$!
-trap 'kill $w $s 2>/dev/null; wait' EXIT
+trap 'kill $w $s $k 2>/dev/null; wait' EXIT
 echo "open http://localhost:${PORT:-3000}  (Ctrl+C stops everything)"
 while kill -0 $w 2>/dev/null && kill -0 $s 2>/dev/null; do sleep 1; done

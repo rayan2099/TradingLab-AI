@@ -6,7 +6,7 @@
 
 One agent works across several markets and platforms. It keeps knowledge with its source, watches sessions, proposes strategies and tests them after costs, and trades on paper inside risk limits you approve. This release has no way to place a real order.
 
-> **What is proven so far:** the software works with synthetic markets and simulated providers. No real provider, original lesson or real market data has been used, so nothing here shows that the method is profitable or that the agent has mastered it. See [the capability matrix](docs/CAPABILITIES.md).
+> **What is proven so far:** the software works with synthetic markets and simulated providers. No real provider or real market data has been used, and the private lessons were read only by synthetic agents, so nothing here shows that the method is profitable or that the agent has mastered it. See [the capability matrix](docs/CAPABILITIES.md).
 
 | Overview | Opportunity |
 | --- | --- |
@@ -50,6 +50,7 @@ The work in one line: source → rule → strategy version → test after costs 
 | [HANDOVER_AR.md](docs/HANDOVER_AR.md) | تقرير التسليم: ما أُنجز وما تبقى |
 | [SESSION_GUIDE_AR.md](docs/SESSION_GUIDE_AR.md) | دليل تشغيل جلسة كاملة |
 | [PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) | What the product does and why |
+| [KNOWLEDGE.md](docs/KNOWLEDGE.md) | Importing the private lessons, and how allowed agents read them by API or MCP |
 | [CAPABILITIES.md](docs/CAPABILITIES.md) | Each platform and market: what is simulated, what is verified, what is missing |
 | [CONNECTORS.md](docs/CONNECTORS.md) | Quick Connect setup for the deployer, adding a platform |
 | [OPERATIONS.md](docs/OPERATIONS.md) | Hosting, migrations, backup, restore, rollback |

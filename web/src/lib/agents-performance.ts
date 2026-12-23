@@ -154,7 +154,8 @@ export const accessHistory = (q: Q, space: Space, before?: string) =>
   q(
     `select * from (
        select 'p' || p.seq id, p.created_at at, case when p.approved then 'granted' else 'withdrawn' end what, a.display_name, a.version_key, w.exchange_id, a.passed from agent_permissions p join agent_assessments a on a.id = p.assessment_id join accounts w on w.id = a.account_id where p.space = $1
-       union all select a.id::text, a.created_at, 'tested', a.display_name, a.version_key, w.exchange_id, a.passed from agent_assessments a join accounts w on w.id = a.account_id where a.space = $1) z
+       union all select a.id::text, a.created_at, 'tested', a.display_name, a.version_key, w.exchange_id, a.passed from agent_assessments a join accounts w on w.id = a.account_id where a.space = $1
+       union all select 's' || g.seq, g.created_at, case when cardinality(g.citation_ids) > 0 then 'study_on' else 'study_off' end, a.display_name, a.version_key, w.exchange_id, a.passed from lesson_grants g join agent_assessments a on a.id = g.assessment_id join accounts w on w.id = a.account_id where g.space = $1) z
      where $2::timestamptz is null or at < $2::timestamptz order by at desc limit 50`,
     [space, before && !Number.isNaN(Date.parse(before)) ? before : null],
   );
