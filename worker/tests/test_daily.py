@@ -3,7 +3,6 @@ import uuid
 
 import psycopg
 import pytest
-
 from conftest import as_user
 
 
