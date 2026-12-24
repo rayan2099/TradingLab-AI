@@ -10,6 +10,8 @@ import { collections, retrievals, studyAccess } from '@/lib/library';
 import { fail, isSpace, readJson, requireUser, sameOrigin } from '@/lib/http';
 import { coverage, measures, overview, performance, readiness, shell } from '@/lib/overview';
 import { list } from '@/lib/resources';
+import { goal, path as dayPath, today } from '@/lib/today';
+import { tradeToday } from '@/lib/trade';
 import { modelStatus } from '@/lib/model-status';
 
 type P = { params: Promise<{ space: string; path: string[] }> };
@@ -69,7 +71,11 @@ export async function GET(req: Request, { params }: P) {
         if (!Object.hasOwn(DETAILS, key)) throw new ApiError(404, 'page.not_found');
         return NextResponse.json(await DETAILS[key](db, space, id));
       }
-      if (what === 'shell') return NextResponse.json(await shell(db, space, user));
+      if (what === 'shell') return NextResponse.json({ ...(await shell(db, space, user)), path: await dayPath(db, space, filters.tz) });
+      if (what === 'today') return NextResponse.json(await today(db, space, filters.tz), { headers: { 'Cache-Control': 'private, no-store' } });
+      if (what === 'trade')
+        return NextResponse.json(await tradeToday(db, space, filters.market, filters.plan), { headers: { 'Cache-Control': 'private, no-store' } });
+      if (what === 'goal') return NextResponse.json(await goal(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'overview') return NextResponse.json(await overview(db, space, filters.market, filters.platform));
       if (what === 'performance') return NextResponse.json(await performance(db, space, filters.market));
       if (what === 'readiness') return NextResponse.json(await readiness(db, space));

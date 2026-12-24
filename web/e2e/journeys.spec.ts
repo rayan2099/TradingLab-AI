@@ -12,7 +12,10 @@ for (const lang of ['ar', 'en'] as Lang[]) {
   test(`${lang}: 1–3 empty workspace, add a source, reopen it, write a rule beside its quote, review and revise it`, async ({ page }, info) => {
     await signUp(page, lang);
     // the real workspace starts empty: counts are zero, unavailable results are a dash
+    await page.goto('/work/measure');
+    await page.locator('[data-card]').first().waitFor();
     for (const c of await page.locator('[data-card] b').allInnerTexts()) expect(c).toBe('0');
+    await page.goto('/work/overview');
     await expect(page.getByRole('link', { name: t('start.connect') })).toHaveAttribute('href', /settings\/connections\?add=1/);
     await expect(page.getByRole('link', { name: t('start.sandbox') })).toBeVisible();
     await shot(page, info, `empty-${lang}`);
@@ -89,10 +92,9 @@ for (const lang of ['ar', 'en'] as Lang[]) {
     ).toBeVisible({ timeout: 40_000 });
 
     // every card opens exactly the records it counts
-    await page.goto('/sandbox/overview');
+    await page.goto('/sandbox/measure');
     await page.locator('[data-card]').first().waitFor();
-    await shot(page, info, `overview-${lang}`);
-    await noOverflow(page, 'overview');
+    await noOverflow(page, 'measure');
     const o = await get(page, 'sandbox/overview');
     for (const c of [...o.daily, ...o.mission]) {
       await page.goto(`/sandbox/${c.link}`);

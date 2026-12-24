@@ -940,3 +940,10 @@
     transition: none !important;
   }
 }
+.night .day-strip {
+  background: #070a14;
+}
+.night .done > * > .mark {
+  color: #6ee7a8;
+  background: #0d2b1d;
+}

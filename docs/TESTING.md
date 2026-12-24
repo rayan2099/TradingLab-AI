@@ -51,6 +51,8 @@ These prove how the software behaves with simulators and local data. They do not
 | Agents: same tests for all, permission at every step, fair comparison, permanent history | [AGENT_RUNTIME.md](AGENT_RUNTIME.md#release-checks) |
 | Shared library: complete and repeatable import, archive kept out, access that ends inside an open session, two agents by task, API and MCP, the library test and seven ways to fail it | `worker/tests/test_study.py`, `test_lesson_access.py`, `web/e2e/library.spec.ts`, [KNOWLEDGE.md](KNOWLEDGE.md) |
 | Trading desk: balance equals the account's own, nothing is shown before it arrived, live and replayed, day totals and earlier days agree with the trades, market hours | `web/e2e/desk.spec.ts`, `web/tests/desk.test.ts` |
+| The owner's day: five steps in order, one next button, a follow-up that returns, practice never counted as proof | `web/e2e/day.spec.ts`, `web/tests/day.test.ts`, `worker/tests/test_daily.py`, [DAILY_WORKFLOW.md](DAILY_WORKFLOW.md) |
+| Trade Today: money, limits and strategy are the ones set, all or nothing, one press is one start, refusals, one-session schedule, the log | `web/e2e/trade.spec.ts`, `test_a_one_session_schedule_*`, `test_trade_plans_are_private_*` |
 | Written assignments: every suggested wording runs, an unclear one starts nothing and can be reworded | `lessons.spec.ts` "written assignments", `test_corrections.py` |
 
 ## Independent review of PR #1

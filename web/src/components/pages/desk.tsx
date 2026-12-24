@@ -123,6 +123,11 @@ function Desk({ d }: { d: DeskData }) {
         </div>
       </header>
       <div className="player">
+        {run.status === 'done' && (
+          <A to={`sessions/${run.id}#review`} className="btn main">
+            {t('day.review_go')}
+          </A>
+        )}
         {!running && (
           <button
             className="btn play"

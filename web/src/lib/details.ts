@@ -128,7 +128,12 @@ export const DETAILS: Record<string, (q: Q, space: Space, id: string) => Promise
       "select d.id, d.verdict, d.reason, d.params, d.cutoff, i.symbol, v.name_ar strategy_ar, v.name_en strategy_en, v.version strategy_version from decisions d join instruments i on i.id = d.instrument_id join strategy_current v on v.id = d.strategy_version_id where d.run_id = $1 and d.track = 'shadow' order by d.cutoff",
       [id],
     );
-    return { session, watch, opportunities, incidents, shadow };
+    const [review] = await q('select followed, note, created_at from session_reviews where run_id = $1', [id]);
+    const trades = await q(
+      'select p.id, p.opportunity_id, i.symbol, p.entry, p.exit, p.exit_reason, p.net, p.opened_at, p.closed_at from positions p join instruments i on i.id = p.instrument_id where p.closed_at is not null and (p.exit_run_id = $1 or p.exit_run_id is null and p.opportunity_id in (select o.id from opportunities o where o.run_id = $1)) order by p.closed_at',
+      [id],
+    );
+    return { session, watch, opportunities, incidents, shadow, review: review ?? null, trades };
   },
   strategy: async (q, space, id) => {
     const version = need(await q<Row & { strategy_id: string; spec: unknown }>('select * from strategy_current where id = $1 and space = $2', [id, space]));

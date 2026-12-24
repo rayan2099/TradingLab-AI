@@ -1,13 +1,14 @@
 import { AGENTS } from './agents';
 import { CODES } from './codes';
 import { CONNECT } from './connect';
+import { DAY } from './day';
 import { DESK } from './desk';
 import { UI, type Pairs } from './ui';
 
 export type Lang = 'ar' | 'en';
 const flat = (i: 0 | 1) => {
   const out: Record<string, string> = {};
-  for (const group of [UI, CODES, CONNECT, AGENTS, DESK] as Pairs[])
+  for (const group of [UI, CODES, CONNECT, AGENTS, DESK, DAY] as Pairs[])
     for (const [section, keys] of Object.entries(group)) for (const [k, pair] of Object.entries(keys)) out[`${section}.${k}`] = pair[i];
   return out;
 };

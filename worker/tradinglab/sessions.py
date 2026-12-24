@@ -686,7 +686,7 @@ def run_schedules(c, now: datetime) -> int:
                 continue
             ex = exchange(c, s["exchange_id"])
             today = ex.local_date(now)
-            window = ex.session(today)
+            window, run = ex.session(today), None
             lead = timedelta(minutes=30)
             if window and window[0] - lead <= now < window[1]:
                 if s["grant_ref"]:
@@ -705,7 +705,7 @@ def run_schedules(c, now: datetime) -> int:
                 nxt = ex.next_session(today)
                 if s["next_run_at"] and window and s["next_run_at"] <= window[1] and now >= window[1]:
                     alert(c, own(s), "critical", "session_missed", f"missed:{ex.id}:{today}", "monitor", {"exchange": ex.id, "date": today.isoformat()}, "agent")
-            c.execute("update schedules set next_phase = 'preopen', next_run_at = %s, last_run_at = %s, updated_at = %s where id = %s", (ex.session(nxt)[0] - lead, now, now, s["id"]))
+            c.execute("update schedules set next_phase = 'preopen', next_run_at = %s, last_run_at = %s, updated_at = %s, paused = once and %s where id = %s", (ex.session(nxt)[0] - lead, now, now, bool(run), s["id"]))
     return n
 
 

@@ -1,5 +1,6 @@
 import json
 import threading
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -214,6 +215,34 @@ def test_schedule_runs_without_a_browser_and_only_once(db, demo, user, web):
     r = one(db, "select * from session_runs where owner_id = %s", user)
     assert r["status"] == "done" and r["report"]["missed_steps"] >= 10
     assert one(db, "select count(*) n from orders where owner_id = %s", user)["n"] == 0
+
+
+def test_a_one_session_schedule_opens_one_session_and_switches_itself_off(db, demo, user, web):
+    web.execute("update schedules set paused = false, once = (exchange_id = 'SYNR')")
+    for day in (18, 19):   # both sessions' opening windows, in both markets
+        for hour in (6, 14):
+            sessions.run_schedules(db, datetime(2026, 11, day, hour, 45, tzinfo=UTC))
+            db.commit()
+    runs = db.execute("select exchange_id, count(*) n from tl.session_runs where owner_id = %s group by 1 order by 1", (user,)).fetchall()
+    assert [(r["exchange_id"], r["n"]) for r in runs] == [("SYNN", 2), ("SYNR", 1)]
+    paused = db.execute("select exchange_id, paused from tl.schedules where owner_id = %s order by 1", (user,)).fetchall()
+    assert [(s["exchange_id"], s["paused"]) for s in paused] == [("SYNN", False), ("SYNR", True)]
+
+
+def test_trade_plans_are_private_fixed_and_removed_by_a_reset(db, demo, user, web):
+    version = web.execute("select id from strategy_current where stage = 'paper' limit 1").fetchone()["id"]
+    web.execute("insert into trade_plans (space, exchange_id, mode, capital, currency, limits, strategy_version_id, request_id) values ('sandbox', 'SYNR', 'monitor', 1000, 'SAR', '{}', %s, gen_random_uuid())", (version,))
+    for column in ("capital = 5", "limits = '{}'", "strategy_version_id = null"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            web.execute(f"update trade_plans set {column}")
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.execute("select 1 from tl.trade_plans")   # the agent's process cannot read them
+    db.rollback()
+    other = as_user(uuid.uuid4())
+    assert other.execute("select count(*) n from trade_plans").fetchone()["n"] == 0
+    other.close()
+    web.execute("select reset_sandbox()")
+    assert web.execute("select count(*) n from trade_plans").fetchone()["n"] == 0
 
 
 def test_exploration_does_not_delay_monitoring(db, demo, web, user):
