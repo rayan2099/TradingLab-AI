@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang } from '@/i18n';
 import { A, AppCtx, Badge, Empty, Time, useApi, useApp, useT, type Row, type Space } from './core';
+import { DayStrip } from './day';
 import { Logo, writeLang } from './logo';
 import { AgentsPerformancePage } from './pages/agents-performance';
 import { AgentPage, TaskPage } from './pages/agent';
@@ -11,19 +12,26 @@ import { LibraryPage, ItemPage, SourcePage } from './pages/library';
 import { ConnectionsPage } from './pages/connections';
 import { ConnectionPage, MarketsPage } from './pages/markets';
 import { DeskPage } from './pages/desk';
-import { MeasurePage, OverviewPage } from './pages/overview';
+import { MeasurePage } from './pages/overview';
 import { OpportunitiesPage, OpportunityPage, SessionPage } from './pages/opportunities';
 import { PortfolioPage, SettingsPage } from './pages/portfolio';
+import { TodayPage } from './pages/today';
 import { ObservationPage, StrategiesPage, StrategyPage } from './pages/strategies';
 import { CasePage, ExperimentPage, TestingPage } from './pages/testing';
 
-export const NAV = ['overview', 'desk', 'agent', 'agents-performance', 'markets', 'opportunities', 'portfolio', 'library', 'strategies', 'testing', 'settings'];
+/** The pages of the day first, then those that improve the method, then those set up once. */
+const NAV: [string, string[]][] = [
+  ['nav.group_daily', ['overview', 'desk', 'opportunities', 'portfolio']],
+  ['nav.group_improve', ['measure', 'strategies', 'testing', 'library', 'agents-performance']],
+  ['nav.group_setup', ['markets', 'agent', 'settings']],
+];
+const ZONE = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 function route(path: string[]) {
   const [a, b, c] = path;
   switch (path.length === 1 ? a : `${a}/*`) {
     case 'overview':
-      return <OverviewPage />;
+      return <TodayPage />;
     case 'desk':
       return <DeskPage />;
     case 'measure':
@@ -104,7 +112,7 @@ export function App({ space, path, initialLang }: { space: Space; path: string[]
 function Frame({ path, children }: { path: string[]; children: React.ReactNode }) {
   const ctx = useApp();
   const { t, lang, pick } = useT();
-  const { data: shell } = useApi('shell', 4000);
+  const { data: shell } = useApi(`shell?tz=${ZONE}`, 4000);
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const here = usePathname();
@@ -146,10 +154,15 @@ function Frame({ path, children }: { path: string[]; children: React.ReactNode }
             </button>
           </div>
           <nav className="nav" aria-label={t('ui.main_nav')}>
-            {NAV.map((n) => (
-              <A key={n} to={n} aria-current={n === active ? 'page' : undefined}>
-                {t(`nav.${n}`)}
-              </A>
+            {NAV.map(([group, pages]) => (
+              <div key={group} role="group" aria-label={t(group)}>
+                <span className="small muted">{t(group)}</span>
+                {pages.map((n) => (
+                  <A key={n} to={n} aria-current={n === active ? 'page' : undefined}>
+                    {t(`nav.${n}`)}
+                  </A>
+                ))}
+              </div>
             ))}
           </nav>
           <div className="spaces">
@@ -225,6 +238,7 @@ function Frame({ path, children }: { path: string[]; children: React.ReactNode }
               {t('space.banner')}
             </div>
           )}
+          {path[0] !== 'overview' && <DayStrip page={path[0]} />}
           <main id="main">{children}</main>
         </div>
       </div>

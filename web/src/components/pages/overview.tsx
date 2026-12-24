@@ -1,8 +1,6 @@
 'use client';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { useState } from 'react';
 import { A, Badge, Card, Day, Empty, Facts, Money, Num, PageHead, State, Time, useAct, useApi, useApp, useT, rid, type Row } from '../core';
+import { Road } from '../day';
 import { Plain, type Col } from '../table';
 
 export const OPP_COLS: Col[] = [
@@ -17,29 +15,6 @@ export const OPP_COLS: Col[] = [
   { k: 'next_action', as: 'code:next' },
 ];
 
-const two = (a: React.ReactNode, b: React.ReactNode) => (
-  <>
-    {a}
-    <br />
-    <span className="muted small">{b}</span>
-  </>
-);
-/** The same facts as the full list, in fewer columns so that the alerts fit beside them. */
-function useTodayCols(): Col[] {
-  const { t, strat, reason } = useT();
-  return [
-    OPP_COLS[0],
-    { k: 'exchange_id', label: 'col.market_platform', cell: (r) => two(t(`market.${r.exchange_id}`), r.platform ?? '—') },
-    { k: 'strategy', label: 'col.strategy_tf', cell: (r) => two(strat(r), t(`tf.${r.timeframe}`)) },
-    { k: 'state', label: 'col.state_updated', cell: (r) => two(<Badge v={r.state} k="state" />, <Time v={r.updated_at} tz={r.tz} date={false} />) },
-    {
-      k: 'reason',
-      as: 'reason',
-      label: 'col.reason_next',
-      cell: (r) => two(reason(r.reason, r.params), `${t('col.next_action')}: ${t(`next.${r.next_action}`)}`),
-    },
-  ];
-}
 const Period = ({ a, b }: { a: string; b: string }) =>
   a.slice(0, 10) === b.slice(0, 10) ? (
     <Day v={a} />
@@ -288,119 +263,6 @@ export function Alerts({ rows }: { rows: Row[] }) {
   );
 }
 
-export function OverviewPage() {
-  const todayCols = useTodayCols();
-  const { t } = useT();
-  const { space } = useApp();
-  const sp = useSearchParams();
-  const q = new URLSearchParams();
-  for (const k of ['market', 'platform']) if (sp.get(k)) q.set(k, sp.get(k)!);
-  const r = useApi(`overview?${q}`, 4000);
-  const [tab, setTab] = useState('today');
-  const d = r.data;
-  return (
-    <>
-      <PageHead
-        title={t('nav.overview')}
-        sub={
-          <>
-            {t('mission.summary')} <A to="measure">{t('mission.how')}</A>
-          </>
-        }
-      />
-      <AgentStatus />
-      <State of={r}>
-        {d && (
-          <>
-            {d.empty && (
-              <Card title={t(space === 'sandbox' ? 'start.sandbox_title' : 'start.title')}>
-                <p>{t(space === 'sandbox' ? 'start.sandbox_text' : 'start.text')}</p>
-                <div className="row">
-                  {space === 'sandbox' ? (
-                    <SandboxStart />
-                  ) : (
-                    <>
-                      <A className="btn main" to="library?tab=sources&add=1">
-                        {t('start.source')}
-                      </A>
-                      <A className="btn" to="settings/connections?add=1">
-                        {t('start.connect')}
-                      </A>
-                      <Link className="btn" href="/sandbox/overview">
-                        {t('start.sandbox')}
-                      </Link>
-                    </>
-                  )}
-                </div>
-              </Card>
-            )}
-            <Card title={t('perf.title')} extra={space === 'sandbox' ? <span className="badge warn">{t('space.synthetic')}</span> : null}>
-              <Performance d={d.performance} />
-              <Gates gates={d.gates} />
-            </Card>
-            <section className="four" aria-label={t('cards.daily')}>
-              {d.daily.map((c: Row) => (
-                <A key={c.key} to={c.link} className="stat" data-card={c.key}>
-                  <b>{c.value}</b>
-                  <span>{t(`card.${c.key}`)}</span>
-                </A>
-              ))}
-            </section>
-            <div className="wide">
-              <Card title={t('today.title')}>
-                <div className="tabs" role="tablist">
-                  {['today', 'next', 'past', 'mission'].map((x) => (
-                    <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)}>
-                      {t(`today.${x}`)}
-                    </button>
-                  ))}
-                </div>
-                {tab === 'today' && (
-                  <>
-                    <Plain rows={d.today.rows} cols={todayCols} link={(x) => `opportunities/${x.id}`} empty="today" />
-                    {d.today.total > d.today.rows.length && (
-                      <p>
-                        <A to="opportunities?latest=yes">{t('today.all', { n: d.today.total })}</A>
-                      </p>
-                    )}
-                  </>
-                )}
-                {tab === 'next' &&
-                  (d.next.length ? (
-                    <div className="stack lg">
-                      {d.next.map((n: Row) => (
-                        <NextSession key={n.id} n={n} />
-                      ))}
-                    </div>
-                  ) : (
-                    <Empty k="next" />
-                  ))}
-                {tab === 'past' && <Plain rows={d.sessions.rows} cols={SESSION_COLS} link={(x) => `sessions/${x.id}`} empty="sessions" />}
-                {tab === 'mission' && (
-                  <div className="four">
-                    {d.mission.map((c: Row) => (
-                      <A key={c.key} to={c.link} className="stat" data-card={c.key}>
-                        <b>{c.value}</b>
-                        <span>{t(`card.${c.key}`)}</span>
-                      </A>
-                    ))}
-                  </div>
-                )}
-              </Card>
-              <Card title={t('today.alerts')} extra={<A to="agent?tab=alerts">{t('ui.all')}</A>}>
-                <Alerts rows={d.alerts.rows} />
-              </Card>
-            </div>
-            <Card title={t('stages.title')}>
-              <StageList gates={d.gates} />
-            </Card>
-          </>
-        )}
-      </State>
-    </>
-  );
-}
-
 export const SESSION_COLS: Col[] = [
   { k: 'session_date', as: 'day', sort: true },
   { k: 'exchange_id', as: 'market', label: 'col.market' },
@@ -430,6 +292,8 @@ export function NextSession({ n }: { n: Row }) {
 
 export function MeasurePage() {
   const { t } = useT();
+  const { space } = useApp();
+  const goal = useApi('goal');
   const r = useApi('overview');
   const cov = useApi('coverage');
   const info = useApi('measures').data;
@@ -465,11 +329,34 @@ export function MeasurePage() {
   };
   return (
     <>
-      <PageHead title={t('mission.how')} sub={t('measure.sub')} />
-      <Card title={t('mission.title')}>
-        <p className="pre">{t('mission.full')}</p>
-      </Card>
+      <PageHead title={t('nav.measure')} sub={t('mission.summary')} />
+      <State of={goal}>{goal.data && <Road goal={goal.data} full />}</State>
       <State of={r}>
+        {d && (
+          <>
+            <Card title={t('perf.title')} extra={space === 'sandbox' ? <span className="badge warn">{t('space.synthetic')}</span> : null}>
+              <Performance d={d.performance} />
+            </Card>
+            <Card title={t('stages.title')}>
+              <Gates gates={d.gates} />
+              <StageList gates={d.gates} />
+            </Card>
+            {(['daily', 'mission'] as const).map((k) => (
+              <Card key={k} title={t(k === 'daily' ? 'road.figures' : 'road.setup')}>
+                <div className="four">
+                  {d[k].map((c: Row) => (
+                    <A key={c.key} to={c.link} className="stat" data-card={c.key}>
+                      <b>{c.value}</b>
+                      <span>{t(`card.${c.key}`)}</span>
+                    </A>
+                  ))}
+                </div>
+              </Card>
+            ))}
+          </>
+        )}
+        <h2>{t('mission.how')}</h2>
+        <p className="muted">{t('measure.sub')}</p>
         <div className="scroll">
           <table>
             <thead>
@@ -511,17 +398,9 @@ export function MeasurePage() {
             </tbody>
           </table>
         </div>
-        {d && (
-          <Card title={t('perf.title')}>
-            <Performance d={d.performance} />
-          </Card>
-        )}
-        {d && (
-          <Card title={t('stages.title')}>
-            <Gates gates={d.gates} />
-            <StageList gates={d.gates} />
-          </Card>
-        )}
+        <Card title={t('mission.title')}>
+          <p className="pre">{t('mission.full')}</p>
+        </Card>
       </State>
     </>
   );

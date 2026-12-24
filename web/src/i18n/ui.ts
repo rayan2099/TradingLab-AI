@@ -12,7 +12,7 @@ export const UI: Pairs = {
     local: ['الحسابات محفوظة في قاعدة بيانات هذا الجهاز فقط.', 'Accounts are stored only in this machine’s database.'],
   },
   nav: {
-    overview: ['نظرة عامة', 'Overview'],
+    overview: ['اليوم', 'Today'],
     agent: ['الوكيل', 'Agent'],
     'agents-performance': ['أداء الوكلاء', 'Agents Performance'],
     markets: ['الأسواق والمنصات', 'Markets & Platforms'],

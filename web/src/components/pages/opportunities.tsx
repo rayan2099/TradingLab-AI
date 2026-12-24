@@ -3,6 +3,7 @@ import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { Candles } from '../chart';
 import { A, Author, Badge, Card, Day, Empty, Facts, Fold, Form, Money, Num, PageHead, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
+import { ReviewCard } from '../day';
 import { List, Plain, Tabs } from '../table';
 import { NextSession, OPP_COLS, SESSION_COLS } from './overview';
 
@@ -207,6 +208,7 @@ export function SessionPage({ id }: { id: string }) {
             </div>
             {s.calendar_status === 'needs_verification' && <p className="note warn">{t('schedule.calendar')}</p>}
           </Card>
+          {s.status === 'done' && !s.account_id && <ReviewCard key={d.review?.created_at ?? 'new'} d={d} />}
           {rep && (
             <Card title={t('report.title')}>
               <Facts

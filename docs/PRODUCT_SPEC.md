@@ -21,7 +21,8 @@ A teacher's method is a reference to be followed exactly in reference tests, not
 
 | Section | Purpose |
 | --- | --- |
-| نظرة عامة · Overview | Agent state, data state, progress after costs, today's work, alerts, mission stages |
+| اليوم · Today | The five steps of the day, follow-ups, recent sessions, distance to the goal ([DAILY_WORKFLOW.md](DAILY_WORKFLOW.md)) |
+| الطريق إلى الربحية · Road to profitability | Evidence against the owner's criteria, progress after costs, mission stages, how success is measured |
 | منصة التداول · Trading Desk | One session on one dark screen: eight jobs, balance, chart, fills and scanner. Live while a session runs, replayable afterwards |
 | الوكيل · Agent | Tasks with their inputs and results, schedules, alerts |
 | الأسواق والمنصات · Markets & Platforms | Connection health, instruments, data incidents, calendars |

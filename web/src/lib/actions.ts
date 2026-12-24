@@ -782,6 +782,38 @@ export const ACTIONS: Record<string, Action> = {
     ]);
     return {};
   }),
+  'review.save': act(
+    z.object({ run_id: id, followed: z.enum(['yes', 'partly', 'no']), note: opt(2000), follow_up: opt(500), due: day.optional() }),
+    async (c, i) => {
+      await owned(c, 'session_runs', i.run_id);
+      await c.q(
+        "insert into session_reviews (space, run_id, followed, note) values ($1, $2, $3, $4) on conflict (owner_id, space, run_id) do update set created_at = case when session_reviews.followed = 'skipped' then now() else session_reviews.created_at end, followed = excluded.followed, note = excluded.note",
+        [c.space, i.run_id, i.followed, i.note],
+      );
+      if (i.follow_up && !i.due) throw new ApiError(400, 'form.invalid');
+      if (i.follow_up) await c.q('insert into follow_ups (space, body, due, run_id) values ($1, $2, $3, $4)', [c.space, i.follow_up, i.due, i.run_id]);
+      return {};
+    },
+  ),
+  /** Older sessions the owner does not want to go through one by one. The latest of each market stays open. */
+  'review.skip': act(z.object({}), async (c) => {
+    const r = await c.q(
+      `insert into session_reviews (space, run_id, followed) select $1, x.id, 'skipped' from
+         (select r.id, row_number() over (partition by r.exchange_id order by r.session_date desc, r.created_at desc) n from session_runs r where r.space = $1 and r.account_id is null and r.status = 'done') x
+       where x.n > 1 on conflict (owner_id, space, run_id) do nothing returning id`,
+      [c.space],
+    );
+    return { skipped: r.length };
+  }),
+  'follow.add': act(z.object({ body: text(500), due: day }), async (c, i) =>
+    one(c.q, 'insert into follow_ups (space, body, due) values ($1, $2, $3) returning id', [c.space, i.body, i.due]),
+  ),
+  'follow.done': act(z.object({ id, outcome: opt(500) }), async (c, i) =>
+    one(c.q, 'update follow_ups set done_at = now(), outcome = $3 where id = $1 and space = $2 and done_at is null returning id', [i.id, c.space, i.outcome]),
+  ),
+  'follow.move': act(z.object({ id, due: day }), async (c, i) =>
+    one(c.q, 'update follow_ups set due = $3 where id = $1 and space = $2 and done_at is null returning id', [i.id, c.space, i.due]),
+  ),
   'alert.read': act(
     z.object({ id: id.optional() }),
     async (c, i) => {
