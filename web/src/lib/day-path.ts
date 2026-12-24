@@ -33,7 +33,7 @@ export function dayPath(f: DayFacts): DayPath {
 
 /** The page on which a step is done. `review` is the oldest finished session still without a conclusion. */
 export const stepLink = (step: Step, review?: string | null) =>
-  step === 'follow' ? 'desk' : step === 'review' && review ? `sessions/${review}#review` : `overview#${step}`;
+  step === 'follow' ? 'desk' : step === 'prepare' ? 'trade' : step === 'review' && review ? `sessions/${review}#review` : `overview#${step}`;
 
 /** What the paper record must show before the word profitable is used. Only trades of live-monitored sessions count. */
 export type Target = { min_trades: number; min_net_return_pct: number; max_drawdown_pct: number };

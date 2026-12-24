@@ -1,11 +1,11 @@
 'use client';
 import { stepLink, type DayPath, type Proof, type Step } from '@/lib/day-path';
-import { A, Badge, Card, Form, Money, Num, rid, useAct, useApp, useT, type Row } from './core';
+import { A, Badge, Card, Form, Money, Num, useAct, useApp, useT, type Row } from './core';
 
 export type Path = DayPath & { review: string | null; today: string };
 const MARK = { todo: '!', now: '●', wait: '–', done: '✓' };
 /** The step a page belongs to, so the strip can show where the reader is. */
-const PAGE: Record<string, Step> = { desk: 'follow', sessions: 'review' };
+const PAGE: Record<string, Step> = { trade: 'prepare', desk: 'follow', sessions: 'review' };
 
 /** The same five steps on every page: what is done, what needs the owner, and the way to the next one. */
 export function DayStrip({ page }: { page: string }) {
@@ -28,7 +28,7 @@ export function DayStrip({ page }: { page: string }) {
           </li>
         ))}
       </ol>
-      {page === 'desk' && path.current === 'follow' ? (
+      {PAGE[page] === path.current && page !== 'sessions' ? (
         <span className="small muted">{t('day.here')}</span>
       ) : path.current ? (
         <A to={stepLink(path.current, path.review)} className="btn main" data-testid="next-step">
@@ -215,6 +215,3 @@ export function ReviewCard({ d }: { d: Row }) {
     </Card>
   );
 }
-
-export const practise = (act: ReturnType<typeof useAct>['act'], market: string, date: string) =>
-  act('session.start', { exchange_id: market, date, speed: 1800, requestId: rid() });

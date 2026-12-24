@@ -3,13 +3,11 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { stepLink, type Step } from '@/lib/day-path';
 import { A, Badge, Card, Fold, Form, PageHead, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
-import { FollowUp, Road, practise, useTomorrow } from '../day';
+import { FollowUp, Road, useTomorrow } from '../day';
+import { TradeHero } from './trade';
 import { Plain } from '../table';
 import { Clocks } from './desk-day';
 import { Alerts, SandboxStart } from './overview';
-
-/** The first day of the scripted sandbox sessions that a new workspace practises on. */
-const FIRST_PRACTICE = '2026-11-17';
 
 /** The one page to open every day: five steps in a fixed order, what is still open, and the distance to the goal. */
 export function TodayPage() {
@@ -46,6 +44,7 @@ export function TodayPage() {
       <State of={r}>
         {d && (
           <>
+            <TradeHero d={d} />
             {!d.current && (
               <div className="note" role="status">
                 <b>{t(d.closed ? 'day.all_done' : 'day.waiting')}</b>
@@ -190,7 +189,6 @@ function Prepare({ d }: { d: Row }) {
   const items: [string, boolean, string][] = [
     ['day.has_feed', d.setup.feed, 'settings/connections?add=1'],
     ['day.has_strategy', d.setup.strategy, 'strategies'],
-    ['day.has_limits', d.setup.limits, 'portfolio?tab=risk'],
   ];
   const feeds = async () => {
     await act('connection.add', { provider_key: 'synthetic_alpha', name: 'Alpha Feed', requestId: rid() });
@@ -224,7 +222,7 @@ function Prepare({ d }: { d: Row }) {
       {working && <p className="note">{t('day.working')}</p>}
       {demo && d.facts.setup > 0 && !working && (
         <div className="row">
-          {!d.setup.strategy || !d.setup.limits ? (
+          {!d.setup.strategy ? (
             <SandboxStart />
           ) : (
             <button className="btn main" disabled={busy} onClick={feeds}>
@@ -233,35 +231,17 @@ function Prepare({ d }: { d: Row }) {
           )}
         </div>
       )}
+      {d.markets.map((m: Row) => (
+        <p key={m.id}>
+          <b>{pick(m, 'name')}</b> {t('day.auto_on')} {m.next_run_at && <Time v={m.next_run_at} tz={m.tz} zone />}
+        </p>
+      ))}
       {d.facts.setup === 0 && (
-        <ul className="stack">
-          {d.markets.map((m: Row) => (
-            <li key={m.id} className="row">
-              <b>{pick(m, 'name')}</b>
-              {m.scheduled ? (
-                <span>
-                  {t('day.auto_on')} {m.next_run_at && <Time v={m.next_run_at} tz={m.tz} zone />}
-                </span>
-              ) : m.synthetic ? (
-                <button
-                  className="btn main"
-                  disabled={busy || working || d.live.some((x: Row) => x.exchange_id === m.id)}
-                  onClick={() => practise(act, m.id, m.next_date ?? FIRST_PRACTICE)}
-                >
-                  {t('day.practise')} <bdi>{m.next_date ?? FIRST_PRACTICE}</bdi>
-                </button>
-              ) : (
-                <>
-                  <span className="muted">{t('day.auto_off')}</span>
-                  <A to="agent?tab=schedule" className="btn main">
-                    {t('day.schedule')}
-                  </A>
-                  <A to="opportunities?tab=sessions">{t('day.pick_day')}</A>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div>
+          <A to="trade" className="btn main">
+            {t('trade.go')}
+          </A>
+        </div>
       )}
       {demo && <p className="small muted">{t('day.practice_note')}</p>}
     </>

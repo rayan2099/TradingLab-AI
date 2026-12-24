@@ -28,8 +28,9 @@ describe('the five steps of the day', () => {
     expect(at({ problems: 1, live: 1, unreviewed: 1, due: 1 }).current).toBe('check');
   });
   it('links each step to the page where it is done', () => {
-    expect([stepLink('check'), stepLink('follow'), stepLink('review'), stepLink('review', 'x')]).toEqual([
+    expect([stepLink('check'), stepLink('prepare'), stepLink('follow'), stepLink('review'), stepLink('review', 'x')]).toEqual([
       'overview#check',
+      'trade',
       'desk',
       'overview#review',
       'sessions/x#review',

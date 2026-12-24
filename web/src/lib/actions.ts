@@ -6,6 +6,7 @@ import { CONNECT_ACTIONS } from './connect';
 import { ApiError } from './db';
 import { webhookSecret } from './auth';
 import { LIBRARY_ACTIONS } from './library';
+import { TRADE_ACTIONS } from './trade';
 import { imageType, readLesson } from './lesson-file';
 import { CRITERIA, LIMITS, ranged, simpleSpec, specDiff, stable, type Spec } from './spec';
 
@@ -427,7 +428,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'schedule.set': act(z.object({ exchange_id: market, paused: z.boolean() }), async (c, i) => {
     await c.q(
-      'insert into schedules (space, exchange_id, paused) values ($1, $2, $3) on conflict (owner_id, space, exchange_id) do update set paused = excluded.paused, next_run_at = null, updated_at = now()',
+      'insert into schedules (space, exchange_id, paused) values ($1, $2, $3) on conflict (owner_id, space, exchange_id) do update set paused = excluded.paused, once = false, next_run_at = null, updated_at = now()',
       [c.space, i.exchange_id, i.paused],
     );
     return {};
@@ -782,6 +783,7 @@ export const ACTIONS: Record<string, Action> = {
     ]);
     return {};
   }),
+  ...TRADE_ACTIONS,
   'review.save': act(
     z.object({ run_id: id, followed: z.enum(['yes', 'partly', 'no']), note: opt(2000), follow_up: opt(500), due: day.optional() }),
     async (c, i) => {

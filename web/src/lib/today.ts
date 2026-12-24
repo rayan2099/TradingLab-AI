@@ -29,8 +29,8 @@ export async function path(q: Q, space: Space, tz?: string) {
          + (select count(*) from kill_now where space = $1 and active)
          + (select count(*) from tasks where space = $1 and ${STUCK})
          + (select count(*) from alerts where space = $1 and ${LOUD}))::int problems,
-       ((case when exists (select 1 from routes where space = $1) then 0 else 1 end) + (case when exists (select 1 from active_now where space = $1) then 0 else 1 end)
-         + (case when exists (select 1 from risk_policies where space = $1) then 0 else 1 end))::int setup,
+       ((case when exists (select 1 from routes where space = $1) then 0 else 1 end)
+         + (case when exists (select 1 from strategy_current where space = $1 and stage in ('paper', 'approved')) then 0 else 1 end))::int setup,
        (select count(*) from session_runs where space = $1 and account_id is null and status in ('running', 'paused'))::int live,
        (select count(*) from schedules where space = $1 and not paused)::int scheduled,
        (select count(*) from session_runs r where ${OPEN_REVIEW})::int unreviewed,
@@ -47,7 +47,7 @@ export async function path(q: Q, space: Space, tz?: string) {
 export async function today(q: Q, space: Space, tz?: string) {
   const p = await path(q, space, tz);
   const [setup] = await q(
-    `select exists (select 1 from routes where space = $1) feed, exists (select 1 from active_now where space = $1) strategy, exists (select 1 from risk_policies where space = $1) limits`,
+    `select exists (select 1 from routes where space = $1) feed, exists (select 1 from strategy_current where space = $1 and stage in ('paper', 'approved')) strategy`,
     [space],
   );
   const connections = await q(
@@ -61,12 +61,8 @@ export async function today(q: Q, space: Space, tz?: string) {
     `select a.*, count(*) over ()::int total from alerts a where space = $1 and ${LOUD} order by severity = 'critical' desc, created_at desc limit 5`,
     [space],
   );
-  // a market can run once it has a feed, a strategy in use and approved limits
   const markets = await q(
-    `select e.id, e.name_ar, e.name_en, e.tz, e.synthetic, s.id is not null and not s.paused scheduled, s.next_run_at, l.id last_id, l.session_date::text last_date, l.report->'next_session'->>'date' next_date
-     from routes r join exchanges e on e.id = r.exchange_id join active_now a on a.exchange_id = e.id and a.space = r.space left join schedules s on s.exchange_id = e.id and s.space = r.space
-       left join lateral (select * from session_runs x where x.space = r.space and x.exchange_id = e.id and x.account_id is null and x.status = 'done' order by x.session_date desc, x.created_at desc limit 1) l on true
-     where r.space = $1 and r.mode = 'any' and exists (select 1 from risk_policies k where k.space = r.space and k.exchange_id = e.id) order by e.id`,
+    `select e.id, e.name_ar, e.name_en, e.tz, s.next_run_at, s.once from schedules s join exchanges e on e.id = s.exchange_id where s.space = $1 and not s.paused order by e.id`,
     [space],
   );
   const live = await q(
@@ -124,7 +120,8 @@ export async function goal(q: Q, space: Space, gates?: Awaited<ReturnType<typeof
     done: g.filter((x) => x.met).length,
     all: g.length,
     markets: accounts.map((a) => {
-      const forward = rows.find((x) => x.exchange_id === a.exchange_id && x.mode === 'monitor') ?? null;
+      // sandbox prices are made up, so even its live-followed sessions prove nothing
+      const forward = (space === 'work' && rows.find((x) => x.exchange_id === a.exchange_id && x.mode === 'monitor')) || null;
       const practice = rows.find((x) => x.exchange_id === a.exchange_id && x.mode === 'replay');
       return {
         ...a,

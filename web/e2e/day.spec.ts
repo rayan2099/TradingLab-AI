@@ -13,13 +13,16 @@ for (const lang of ['ar', 'en'] as const) {
     await page.goto('/sandbox/overview');
     await page.getByRole('button', { name: t('sandbox.start') }).click();
     await page.getByRole('button', { name: t('day.demo_feed') }).click({ timeout: 90_000 });
-    const start = state(page, 'prepare').getByRole('button', { name: t('day.practise') });
-    await expect(start.first()).toBeEnabled({ timeout: 90_000 });
+    const go = state(page, 'prepare').getByRole('link', { name: t('trade.go') });
+    await expect(go).toBeVisible({ timeout: 90_000 });
     await shot(page, info, `today-prepare-${lang}`);
     await noOverflow(page, 'today');
 
     // from here every step is reached with the one "next" button
-    await start.first().click();
+    await go.click();
+    await page.getByRole('button', { name: t('trade.start') }).click();
+    await expect(page.getByText(t('trade.is_trading', { market: '' }).trim())).toBeVisible({ timeout: 60_000 });
+    await page.goto('/sandbox/overview');
     await expect(state(page, 'follow')).toHaveAttribute('data-state', 'now', { timeout: 60_000 });
     await page.goto('/sandbox/portfolio');
     const next = page.getByTestId('next-step');
@@ -78,8 +81,8 @@ for (const lang of ['ar', 'en'] as const) {
     await noOverflow(page, 'measure');
 
     // the next practice day follows the last one
-    const market = (await get(page, 'sandbox/today')).markets.find((m: { last_id: string }) => m.last_id);
-    expect(market.next_date > market.last_date).toBe(true);
+    const market = (await get(page, 'sandbox/trade')).markets.find((m: { next_date: string }) => m.next_date);
+    expect(market.next_date > '2026-11-17').toBe(true);
     await taskDone(page, (await act(page, 'session.start', { exchange_id: market.id, date: market.next_date, speed: 20000, requestId: rid() })).task_id);
     await expect.poll(async () => (await get(page, 'sandbox/today')).facts.unreviewed, { timeout: 90_000 }).toBe(1);
   });

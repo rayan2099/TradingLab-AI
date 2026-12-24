@@ -16,12 +16,13 @@ import { MeasurePage } from './pages/overview';
 import { OpportunitiesPage, OpportunityPage, SessionPage } from './pages/opportunities';
 import { PortfolioPage, SettingsPage } from './pages/portfolio';
 import { TodayPage } from './pages/today';
+import { TradePage } from './pages/trade';
 import { ObservationPage, StrategiesPage, StrategyPage } from './pages/strategies';
 import { CasePage, ExperimentPage, TestingPage } from './pages/testing';
 
 /** The pages of the day first, then those that improve the method, then those set up once. */
 const NAV: [string, string[]][] = [
-  ['nav.group_daily', ['overview', 'desk', 'opportunities', 'portfolio']],
+  ['nav.group_daily', ['overview', 'trade', 'desk', 'opportunities', 'portfolio']],
   ['nav.group_improve', ['measure', 'strategies', 'testing', 'library', 'agents-performance']],
   ['nav.group_setup', ['markets', 'agent', 'settings']],
 ];
@@ -34,6 +35,8 @@ function route(path: string[]) {
       return <TodayPage />;
     case 'desk':
       return <DeskPage />;
+    case 'trade':
+      return <TradePage />;
     case 'measure':
       return <MeasurePage />;
     case 'agent':
