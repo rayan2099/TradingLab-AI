@@ -10,6 +10,7 @@ import { collections, retrievals, studyAccess } from '@/lib/library';
 import { fail, isSpace, readJson, requireUser, sameOrigin } from '@/lib/http';
 import { coverage, measures, overview, performance, readiness, shell } from '@/lib/overview';
 import { list } from '@/lib/resources';
+import { quotePilots } from '@/lib/quote-pilot';
 import { goal, path as dayPath, today } from '@/lib/today';
 import { tradeToday } from '@/lib/trade';
 import { modelStatus } from '@/lib/model-status';
@@ -39,6 +40,7 @@ export async function GET(req: Request, { params }: P) {
         if (!Object.hasOwn(parts, part)) throw new ApiError(404, 'page.not_found');
         return NextResponse.json(await parts[part as keyof typeof parts](), { headers: { 'Cache-Control': 'private, no-store' } });
       }
+      if (what === 'quote-pilot') return NextResponse.json(await quotePilots(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'desk') return NextResponse.json(await desk(db, space, filters), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'library') return NextResponse.json(await collections(db, space), { headers: { 'Cache-Control': 'private, no-store' } });
       if (what === 'list') return NextResponse.json(await list(db, space, key, args));

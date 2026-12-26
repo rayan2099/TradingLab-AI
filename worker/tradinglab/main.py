@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from . import sessions, tasks, vault
+from . import quote_pilot, sessions, tasks, vault
 from .db import J, connect
 from .engine.dsl import ENGINE_VERSION
 
@@ -21,8 +21,9 @@ def tick(c, worker: str, now: datetime | None = None) -> bool:
     c.execute("insert into tl.worker_heartbeats values (%s, %s, %s, %s) on conflict (worker_id) do update set at = excluded.at, version = excluded.version, info = excluded.info", (worker, now, ENGINE_VERSION, J({"key": vault.key_id()})))
     opened = sessions.run_schedules(c, now)
     steps = sessions.advance_all(c, now)
+    quotes = quote_pilot.tick_pilots(c, now)
     kind = tasks.run_one(c, worker, now)
-    return bool(opened or steps or kind)
+    return bool(opened or steps or quotes or kind)
 
 
 def main():
@@ -57,3 +58,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
