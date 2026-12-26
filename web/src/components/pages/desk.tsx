@@ -46,8 +46,14 @@ export function DeskPage() {
   const running = r.data?.run?.status === 'running';
   useEffect(() => setLive(running), [running]);
   const { t } = useT();
+  const { space } = useApp();
   return (
     <div className="desk">
+      {space === 'work' && (
+        <A to="opportunities?tab=quotes" className="btn">
+          {t('opp_tab.quotes')}
+        </A>
+      )}
       {!r.data?.run && <h1>{t('desk.title')}</h1>}
       <State of={r}>
         {r.data &&

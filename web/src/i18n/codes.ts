@@ -294,6 +294,12 @@ export const CODES: Pairs = {
     external_alert: ['تنبيه خارجي على {symbol}: {message}', 'Outside alert on {symbol}: {message}'],
   },
   error: {
+    'quote.date': ['اختر يوم تداول في السبعة أيام القادمة وقبل إغلاق السوق', 'Choose a trading day within the next seven days and before market close'],
+    'quote.feed': ['عيّن اتصال سهمك API العامل كمصدر أساسي للسوق السعودية', 'Assign a connected Sahmk API as the Saudi primary feed'],
+    'quote.setup': [
+      'تحتاج التجربة حسابًا ورقيًا وحدود مخاطر ومحاكيًا متصلًا والرموز الثلاثة',
+      'The pilot requires a paper account, approved risk limits, a connected simulator and all three symbols',
+    ],
     network: ['تعذر الوصول إلى الخادم. تحقق من الاتصال ثم أعد المحاولة.', 'The server cannot be reached. Check your connection and try again.'],
     internal: ['حدث خطأ داخلي. أعد المحاولة، وسُجل الخطأ دون بياناتك.', 'An internal error happened. Try again. It was logged without your data.'],
     'server.error': ['حدث خطأ في الخادم. أعد المحاولة.', 'The server had an error. Try again.'],
@@ -425,6 +431,8 @@ export const CODES: Pairs = {
     'webhook.not_configured': ['استقبال التنبيهات غير مُعد على الخادم', 'Alerts are not set up on the server'],
   },
   action: {
+    'quote-pilot.arm': ['جدولة تجربة الأسعار', 'Arm quote pilot'],
+    'quote-pilot.stop': ['إيقاف تجربة الأسعار', 'Stop quote pilot'],
     'sandbox.start': ['تجهيز التجربة', 'Prepared the sandbox'],
     'sandbox.reset': ['مسح التجربة', 'Erased the sandbox'],
     'source.add': ['إضافة مصدر', 'Added a source'],
