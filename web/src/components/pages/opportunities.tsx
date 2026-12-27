@@ -6,17 +6,23 @@ import { A, Author, Badge, Card, Day, Empty, Facts, Fold, Form, Money, Num, Page
 import { ReviewCard } from '../day';
 import { List, Plain, Tabs } from '../table';
 import { NextSession, OPP_COLS, SESSION_COLS } from './overview';
+import { QuotePilot } from './quote-pilot';
 
 const STATES = ['investigating', 'qualified', 'in_position', 'closed', 'rejected', 'abstained', 'expired'];
 
 export function OpportunitiesPage() {
   const { t } = useT();
   const sp = useSearchParams();
+  const { space } = useApp();
   const tab = sp.get('tab') ?? 'opportunities';
   return (
     <>
       <PageHead title={t('nav.opportunities')} sub={t('opp.sub')} />
-      <Tabs tabs={['opportunities', 'watch', 'sessions', 'decisions']} dict="opp_tab" />
+      <Tabs
+        tabs={space === 'work' ? ['opportunities', 'watch', 'sessions', 'decisions', 'quotes'] : ['opportunities', 'watch', 'sessions', 'decisions']}
+        dict="opp_tab"
+      />
+      {tab === 'quotes' && space === 'work' && <QuotePilot />}
       {tab === 'opportunities' && (
         <List
           name="opportunities"

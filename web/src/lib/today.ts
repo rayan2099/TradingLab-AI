@@ -21,8 +21,9 @@ const LOUD = "read_at is null and severity <> 'info' and code not like 'incident
 
 /** The counts behind the five steps. Small enough to be read with every refresh of the frame. */
 export async function path(q: Q, space: Space, tz?: string) {
-  const [r] = await q<DayFacts & { review: string | null; today: string }>(
-    `with d as (select (now() at time zone $2)::date today)
+  const [r] = await q<DayFacts & { review: string | null; today: string; tests: number }>(
+    `with d as (select (now() at time zone $2)::date today),
+       z as (select p.status, p.session_date = (now() at time zone 'Asia/Riyadh')::date today from quote_pilots p where p.space = $1 and p.session_date >= (now() at time zone 'Asia/Riyadh')::date)
      select d.today::text today,
        (case when coalesce((select at > now() - interval '30 seconds' from worker_heartbeats order by at desc limit 1), false) then 0 else 1 end
          + (select count(*) from connections where space = $1 and kind = 'market_data' and status not in ('connected', 'not_tested', 'disconnected', 'suspended'))
@@ -30,18 +31,21 @@ export async function path(q: Q, space: Space, tz?: string) {
          + (select count(*) from tasks where space = $1 and ${STUCK})
          + (select count(*) from alerts where space = $1 and ${LOUD}))::int problems,
        ((case when exists (select 1 from routes where space = $1) then 0 else 1 end)
-         + (case when exists (select 1 from strategy_current where space = $1 and stage in ('paper', 'approved')) then 0 else 1 end))::int setup,
+         + (case when exists (select 1 from strategy_current where space = $1 and stage in ('paper', 'approved')) or exists (select 1 from z where status <> 'stopped') then 0 else 1 end))::int setup,
        (select count(*) from session_runs where space = $1 and account_id is null and status in ('running', 'paused'))::int live,
-       (select count(*) from schedules where space = $1 and not paused)::int scheduled,
+       (select count(*) from z where status = 'running')::int tests,
+       ((select count(*) from schedules where space = $1 and not paused) + (select count(*) from z where status = 'armed'))::int scheduled,
        (select count(*) from session_runs r where ${OPEN_REVIEW})::int unreviewed,
        (select count(*) from session_reviews where space = $1 and followed <> 'skipped' and (created_at at time zone $2)::date = d.today)::int reviewed_today,
+       (select count(*) from z where today and status in ('done', 'incomplete'))::int tested,
        (select count(*) from follow_ups where space = $1 and done_at is null and due <= d.today)::int due,
        (select r.id from session_runs r where ${OPEN_REVIEW} order by r.session_date, r.created_at limit 1) review
      from d`,
     [space, zone(tz)],
   );
-  const { review, today, ...facts } = r;
-  return { ...dayPath(facts), facts, review, today };
+  const { review, today, tests, ...facts } = r;
+  // a price test is followed on its own page unless a normal session is running too
+  return { ...dayPath({ ...facts, live: facts.live + tests }), facts, review, today, test: tests > 0 && !facts.live };
 }
 
 export async function today(q: Q, space: Space, tz?: string) {
@@ -63,6 +67,11 @@ export async function today(q: Q, space: Space, tz?: string) {
   );
   const markets = await q(
     `select e.id, e.name_ar, e.name_en, e.tz, s.next_run_at, s.once from schedules s join exchanges e on e.id = s.exchange_id where s.space = $1 and not s.paused order by e.id`,
+    [space],
+  );
+  const [test] = await q(
+    `select id, session_date::text session_date, status, reason, capital::float8 capital, state, session_date = (now() at time zone 'Asia/Riyadh')::date today from quote_pilots
+      where space = $1 and status <> 'stopped' and session_date >= (now() at time zone 'Asia/Riyadh')::date order by session_date limit 1`,
     [space],
   );
   const live = await q(
@@ -91,6 +100,7 @@ export async function today(q: Q, space: Space, tz?: string) {
     alerts,
     markets,
     live,
+    price_test: test ?? null,
     days,
     follow,
     next_gate: gates.find((g) => !g.met && g.key !== 'separate_mandate') ?? null,

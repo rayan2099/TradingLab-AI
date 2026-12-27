@@ -1,9 +1,10 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
-import { stepLink, type Step } from '@/lib/day-path';
+import { TEST_PAGE, stepLink, type Step } from '@/lib/day-path';
 import { A, Badge, Card, Fold, Form, PageHead, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
 import { FollowUp, Road, useTomorrow } from '../day';
+import { useTestLine } from './quote-pilot';
 import { TradeHero } from './trade';
 import { Plain } from '../table';
 import { Clocks } from './desk-day';
@@ -48,7 +49,7 @@ export function TodayPage() {
             {!d.current && (
               <div className="note" role="status">
                 <b>{t(d.closed ? 'day.all_done' : 'day.waiting')}</b>
-                <p>{t(d.closed ? 'day.closed_text' : 'day.waiting_text')}</p>
+                <p>{t(d.closed ? 'day.closed_text' : d.facts.tested && !d.facts.scheduled ? 'test.day_over' : 'day.waiting_text')}</p>
               </div>
             )}
             <div className="wide">
@@ -183,6 +184,7 @@ function Check({ d }: { d: Row }) {
 function Prepare({ d }: { d: Row }) {
   const { shell, space } = useApp();
   const { t, pick } = useT();
+  const line = useTestLine();
   const { act, busy } = useAct();
   const demo = space === 'sandbox';
   const working = shell?.task && ['queued', 'running'].includes(shell.task.status);
@@ -236,7 +238,8 @@ function Prepare({ d }: { d: Row }) {
           <b>{pick(m, 'name')}</b> {t('day.auto_on')} {m.next_run_at && <Time v={m.next_run_at} tz={m.tz} zone />}
         </p>
       ))}
-      {d.facts.setup === 0 && (
+      {d.price_test?.status === 'armed' && <p>{line(d.price_test)}</p>}
+      {(d.facts.setup === 0 || (!demo && d.setup.feed)) && (
         <div>
           <A to="trade" className="btn main">
             {t('trade.go')}
@@ -250,8 +253,18 @@ function Prepare({ d }: { d: Row }) {
 
 function Follow({ d }: { d: Row }) {
   const { t, pick } = useT();
+  const line = useTestLine();
+  const test = d.price_test && d.price_test.status !== 'armed' ? d.price_test : null;
   return (
     <>
+      {test && (
+        <div className="row">
+          <span>{line(test)}</span>
+          <A to={TEST_PAGE} className="btn main">
+            {t('test.see')}
+          </A>
+        </div>
+      )}
       {d.live.map((x: Row) => (
         <div key={x.id} className="row">
           <span>{t('day.live_line', { market: pick(x, 'name'), phase: t(`phase.${x.phase}`), open: x.open })}</span>
@@ -260,10 +273,10 @@ function Follow({ d }: { d: Row }) {
           </A>
         </div>
       ))}
-      {!d.live.length && (
+      {!d.live.length && test?.status !== 'running' && (
         <>
           <p>
-            {t(d.facts.unreviewed || d.facts.reviewed_today ? 'day.follow_done' : 'day.follow_wait')} <A to="desk">{t('day.open_desk')}</A>
+            {t(d.facts.unreviewed || d.facts.reviewed_today || d.facts.tested ? 'day.follow_done' : 'day.follow_wait')} <A to="desk">{t('day.open_desk')}</A>
           </p>
           <Clocks />
         </>

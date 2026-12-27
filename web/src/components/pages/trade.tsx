@@ -2,9 +2,11 @@
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { marketClock, type Hours } from '@/lib/market-clock';
+import { TEST_PAGE } from '@/lib/day-path';
 import { LIMITS } from '@/lib/spec';
 import { A, Badge, Card, Empty, Money, Num, PageHead, State, Time, rid, useAct, useApi, useApp, useT, type Row } from '../core';
 import { Plain } from '../table';
+import { TestLog, TestNow, TestReady, isOn, useTestLine } from './quote-pilot';
 
 type Limit = keyof typeof LIMITS;
 const MAIN: Limit[] = ['risk_pct', 'max_daily_loss_pct', 'max_open'];
@@ -20,6 +22,8 @@ const SUGGESTED: Record<Limit, number> = {
   max_data_age_min: 20,
 };
 const COSTS = { fee_bps: 15, min_fee: 1, slippage_bps: 5 };
+/** Chosen in place of a strategy: a fixed rule on delayed Saudi prices that only tests the pipeline. */
+const TEST = 'price-test';
 const FIRST_PRACTICE = '2026-11-17';
 
 /** Set the market, the money and the limits, let the agent trade, and read what it did. */
@@ -34,6 +38,10 @@ export function TradePage() {
   const r = useApi(`trade?${new URLSearchParams({ ...(wanted ? { market: wanted } : {}), ...(plan ? { plan } : {}) })}`, 3000);
   const d = r.data;
   const m = d && (d.markets.find((x: Row) => x.id === wanted) ?? d.markets.find((x: Row) => x.live) ?? d.markets[0]);
+  const tests = useApi(space === 'work' && m?.id === 'XSAU' ? 'quote-pilot' : null, 5000).data;
+  const test = tests?.pilots.find(isOn);
+  // while a test runs, the form comes back only for a market with a strategy to trade
+  const hidden = !!test && !d?.strategies.some((s: Row) => (s.markets ?? []).includes(m?.id));
   const choose = (id: string) => {
     setPlan(null);
     router.replace(`${here}?market=${id}`, { scroll: false });
@@ -47,6 +55,7 @@ export function TradePage() {
         {d && !m && (
           <Card title={t('trade.no_market')}>
             <p>{t('trade.no_market_text')}</p>
+            {space === 'work' && <p>{t('test.free_way')}</p>}
             <div className="row">
               <A to={space === 'sandbox' ? 'overview#prepare' : 'settings/connections?add=1'} className="btn main">
                 {t(space === 'sandbox' ? 'day.set_up' : 'start.connect')}
@@ -61,12 +70,13 @@ export function TradePage() {
                 <A to="portfolio?tab=risk">{t('day.kill')}</A>
               </p>
             )}
+            {test && <TestNow p={test} seen={tests!.observations.filter((x: Row) => x.pilot_id === test.id)} />}
             {m.live || m.scheduled ? (
               <Working m={m} />
-            ) : (
-              <Setup key={`${m.id}:${m.next_date}:${d.plans[0]?.id}`} m={m} d={d} choose={choose} onStart={() => setPlan(null)} />
+            ) : hidden ? null : (
+              <Setup key={`${m.id}:${m.next_date}:${d.plans[0]?.id}`} m={m} d={d} tests={tests} choose={choose} onStart={() => setPlan(null)} />
             )}
-            {(m.live || m.scheduled) && d.markets.length > 1 && (
+            {(m.live || m.scheduled || hidden) && d.markets.length > 1 && (
               <label className="field narrow">
                 <span>{t('trade.other_market')}</span>
                 <select value={m.id} onChange={(e) => choose(e.target.value)}>
@@ -78,7 +88,8 @@ export function TradePage() {
                 </select>
               </label>
             )}
-            <Log d={d} plan={d.plan_id} pick={setPlan} />
+            {tests && (tests.pilots.length > 0 || !d.plans.length) && <TestLog d={tests} />}
+            {!(tests && !d.plans.length) && <Log d={d} plan={d.plan_id} pick={setPlan} />}
           </>
         )}
       </State>
@@ -164,7 +175,7 @@ const Amount = ({
   </label>
 );
 
-function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string) => void; onStart: () => void }) {
+function Setup({ m, d, tests, choose, onStart }: { m: Row; d: Row; tests: Row | null; choose: (id: string) => void; onStart: () => void }) {
   const { t, pick, strat } = useT();
   const { shell, space } = useApp();
   const { act, busy } = useAct();
@@ -173,25 +184,43 @@ function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string)
   const [mode, setMode] = useState(demo ? 'replay' : 'monitor');
   const [date, setDate] = useState<string>(m.next_date ?? (demo ? FIRST_PRACTICE : ''));
   const [once, setOnce] = useState(true);
-  const [capital, setCapital] = useState(m.account_id ? String(Math.round((m.cash + m.held) * 100) / 100) : '');
+  const [capital, setCapital] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, string>>(() =>
     Object.fromEntries((Object.keys(LIMITS) as Limit[]).map((k) => [k, String(m.limits?.[k] ?? SUGGESTED[k])])),
   );
   const [costs, setCosts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(COSTS).map(([k, v]) => [k, String(v)])));
   const [strategy, setStrategy] = useState<string>(usable.find((s: Row) => s.id === m.active_id)?.id ?? usable[0]?.id ?? '');
+  const testing = !!tests && !tests.pilots.some(isOn) && (strategy === TEST || !usable.length);
+  const [testDay, setTestDay] = useState('');
+  const day = testDay || tests?.days[0] || '';
   const e = (shell?.exchanges as (Hours & Row)[] | undefined)?.find((x) => x.id === m.id);
   const clock = e && shell ? marketClock(e, Date.parse(shell.now)) : null;
-  const money = Number(capital) || 0;
+  // the test has its own cash, so an empty account starts from the amount of the last test
+  const balance = Math.round((m.cash + m.held) * 100) / 100;
+  const typed = capital ?? String((testing && balance <= 0 ? tests.pilots[0]?.capital : m.account_id ? balance : '') ?? '');
+  const money = Number(typed) || 0;
   const share = (k: Limit) => (money ? <Money v={(money * Number(limits[k] || 0)) / 100} cur={m.currency} /> : null);
   const numbers = (x: Record<string, string>) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Number(v)]));
   const blocked = d.kill
     ? 'error.risk.kill_switch'
-    : !usable.length
-      ? 'trade.no_strategy'
-      : m.other_agent && mode === 'monitor'
-        ? 'error.trade.other_agent'
-        : null;
+    : testing
+      ? !tests.ready.feed
+        ? 'error.quote.feed'
+        : !tests.ready.wallet
+          ? 'error.quote.wallet'
+          : !day
+            ? 'error.quote.date'
+            : null
+      : !usable.length
+        ? 'trade.no_strategy'
+        : m.other_agent && mode === 'monitor'
+          ? 'error.trade.other_agent'
+          : null;
   const start = async () => {
+    if (testing) {
+      await act('quote-pilot.arm', { date: day, capital: money, limits: numbers(limits), ...(m.account_id ? {} : { costs: numbers(costs) }) }, 'test.started');
+      return;
+    }
     const ok = await act(
       'trade.start',
       {
@@ -244,12 +273,21 @@ function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string)
           </label>
           <label className="field">
             <span>{t('trade.when')}</span>
-            <select value={mode} onChange={(x) => setMode(x.target.value)}>
+            <select value={testing ? 'monitor' : mode} disabled={testing} onChange={(x) => setMode(x.target.value)}>
               <option value="monitor">{t('trade.w_live')}</option>
               <option value="replay">{t(demo ? 'trade.w_practice' : 'trade.w_past')}</option>
             </select>
           </label>
-          {mode === 'replay' ? (
+          {testing ? (
+            <label className="field">
+              <span>{t('trade.day')}</span>
+              <select value={day} onChange={(x) => setTestDay(x.target.value)}>
+                {tests.days.map((x: string) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          ) : mode === 'replay' ? (
             <label className="field">
               <span>{t('trade.day')}</span>
               <input type="date" dir="ltr" required value={date} onChange={(x) => setDate(x.target.value)} />
@@ -264,13 +302,14 @@ function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string)
             </label>
           )}
         </div>
-        {mode === 'monitor' && clock && (
+        {!testing && mode === 'monitor' && clock && (
           <p className="small muted">
             {t(clock.open ? 'trade.market_open' : 'trade.market_closed')}{' '}
             {!clock.open && clock.next && <Time v={new Date(clock.next).toISOString()} tz={m.tz} zone />}
             {m.calendar_status === 'needs_verification' && ` · ${t('schedule.calendar')}`}
           </p>
         )}
+        {testing && <p className="small muted">{t('test.when')}</p>}
       </fieldset>
       <fieldset>
         <legend>
@@ -280,11 +319,13 @@ function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string)
           <Amount
             label={t('trade.capital')}
             unit={m.currency}
-            value={capital}
+            value={typed}
             range={[1, 1e9]}
             set={setCapital}
             note={
-              m.account_id ? (
+              testing ? (
+                t('test.capital_note')
+              ) : m.account_id ? (
                 <>
                   {t('trade.balance')} <Money v={m.cash + m.held} cur={m.currency} />
                 </>
@@ -312,20 +353,27 @@ function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string)
         <legend>
           <span className="mark">3</span> {t('trade.s_strategy')}
         </legend>
-        {usable.length ? (
+        {usable.length || tests ? (
           <>
             <div className="form">
               <label className="field">
                 <span>{t('col.strategy')}</span>
-                <select value={strategy} onChange={(x) => setStrategy(x.target.value)}>
+                <select value={testing ? TEST : strategy} onChange={(x) => setStrategy(x.target.value)}>
                   {usable.map((s: Row) => (
                     <option key={s.id} value={s.id}>
                       {strat(s)}
                     </option>
                   ))}
+                  {tests && !tests.pilots.some(isOn) && <option value={TEST}>{t('test.option')}</option>}
                 </select>
               </label>
             </div>
+            {testing && (
+              <>
+                <p className="note">{t('test.about')}</p>
+                <TestReady ready={tests.ready} />
+              </>
+            )}
             <p className="small muted">
               {t('trade.unproven')} <A to="measure">{t('nav.measure')}</A>
             </p>
@@ -338,7 +386,7 @@ function Setup({ m, d, choose, onStart }: { m: Row; d: Row; choose: (id: string)
       </fieldset>
       <div className="row">
         <button className="btn main big-btn" disabled={busy || !!blocked}>
-          {t('trade.start')}
+          {t(testing ? 'test.start' : 'trade.start')}
         </button>
         <span className="small muted">{t(blocked ?? 'trade.start_note')}</span>
       </div>
@@ -477,6 +525,8 @@ export function TradeHero({ d }: { d: Row }) {
   const { t, pick } = useT();
   const live = d.live[0];
   const next = d.markets[0];
+  const test = d.price_test;
+  const line = useTestLine();
   return (
     <section className="hero" aria-label={t('nav.trade')} data-testid="trade-hero">
       <div>
@@ -488,6 +538,8 @@ export function TradeHero({ d }: { d: Row }) {
             <>
               {t('trade.is_waiting', { market: pick(next, 'name') })} {next.next_run_at && <Time v={next.next_run_at} tz={next.tz} zone />}
             </>
+          ) : test ? (
+            line(test)
           ) : (
             t('trade.hero')
           )}
@@ -499,8 +551,8 @@ export function TradeHero({ d }: { d: Row }) {
             {t('day.open_desk')}
           </A>
         )}
-        <A to={live ? `trade?market=${live.exchange_id}` : 'trade'} className="btn main">
-          {t(live || next ? 'trade.manage' : 'trade.go')}
+        <A to={live ? `trade?market=${live.exchange_id}` : !next && test ? TEST_PAGE : 'trade'} className="btn main">
+          {t(live || next || test ? 'trade.manage' : 'trade.go')}
         </A>
       </div>
     </section>
