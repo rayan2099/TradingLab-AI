@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { act, day, id, market, one, opt, owned, requestId, sandboxOnly, task, text, type Action, type Ctx } from './action-kit';
+import { act, addInstrument, day, id, market, one, opt, owned, requestId, sandboxOnly, task, text, type Action, type Ctx } from './action-kit';
 import { CONNECT_ACTIONS } from './connect';
 import { QUOTE_ACTIONS } from './quote-pilot';
 import { ApiError } from './db';
@@ -516,27 +516,7 @@ export const ACTIONS: Record<string, Action> = {
       tick: z.number().positive().optional(),
       lot: z.number().positive().optional(),
     }),
-    async (c, i) => {
-      const e = await one<{ currency: string; tick: number; lot: number; synthetic: boolean }>(
-        c.q,
-        'select currency, tick, lot, synthetic from exchanges where id = $1',
-        [i.exchange_id],
-      );
-      if (e.synthetic !== (c.space === 'sandbox')) throw new ApiError(422, 'space.wrong_market');
-      const r = await one<{ id: string }>(
-        c.q,
-        'insert into instruments (space, exchange_id, symbol, name_ar, name_en, currency, tick, lot) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id',
-        [c.space, i.exchange_id, i.symbol.toUpperCase(), i.name_ar, i.name_en, e.currency, i.tick ?? e.tick, i.lot ?? e.lot],
-      );
-      // connected providers that cover this market start reading the new instrument too
-      await c.q(
-        `insert into instrument_aliases (space, instrument_id, connection_id, provider_symbol)
-         select $1, $2, x.id, case when jsonb_array_length(x.capabilities->'markets') = 1 then $3 else $3 || '@' || $4 end from connections x
-         where x.space = $1 and x.kind = 'market_data' and x.status <> 'disconnected' and x.capabilities->'markets' ? $4 on conflict do nothing`,
-        [c.space, r.id, i.symbol.toUpperCase(), i.exchange_id],
-      );
-      return r;
-    },
+    (c, i) => addInstrument(c, i),
   ),
   'candles.import': act(
     z.object({ connection_id: id, instrument_id: id, tf: z.enum(['5m', '1d']), csv: z.string().min(10).max(2_500_000), requestId }),

@@ -296,9 +296,12 @@ export const CODES: Pairs = {
   error: {
     'quote.date': ['اختر يوم تداول في السبعة أيام القادمة وقبل إغلاق السوق', 'Choose a trading day within the next seven days and before market close'],
     'quote.feed': ['عيّن اتصال سهمك API العامل كمصدر أساسي للسوق السعودية', 'Assign a connected Sahmk API as the Saudi primary feed'],
-    'quote.setup': [
-      'تحتاج التجربة حسابًا ورقيًا وحدود مخاطر ومحاكيًا متصلًا والرموز الثلاثة',
-      'The pilot requires a paper account, approved risk limits, a connected simulator and all three symbols',
+    'quote.setup': ['حدد رأس المال وحدود المخاطرة أولًا في «تداول اليوم»', 'Set the capital and risk limits in Trade Today first'],
+    'quote.wallet': ['عيّن محاكي TradingLab كمحفظة ورقية في صفحة الاتصالات', 'Assign the TradingLab simulator as the paper wallet in Connections'],
+    'quote.day_used': ['لهذا اليوم تجربة سابقة. اختر يومًا آخر.', 'That day already has a test. Choose another day.'],
+    'quote.age': [
+      'حد عمر البيانات أقل من 18 دقيقة، والأسعار المجانية متأخرة 15 دقيقة، فستُرفض كلها. ارفعه إلى 20.',
+      'The data age limit is under 18 minutes. Free prices are 15 minutes late, so all would be refused. Raise it to 20.',
     ],
     network: ['تعذر الوصول إلى الخادم. تحقق من الاتصال ثم أعد المحاولة.', 'The server cannot be reached. Check your connection and try again.'],
     internal: ['حدث خطأ داخلي. أعد المحاولة، وسُجل الخطأ دون بياناتك.', 'An internal error happened. Try again. It was logged without your data.'],
@@ -431,8 +434,8 @@ export const CODES: Pairs = {
     'webhook.not_configured': ['استقبال التنبيهات غير مُعد على الخادم', 'Alerts are not set up on the server'],
   },
   action: {
-    'quote-pilot.arm': ['جدولة تجربة الأسعار', 'Arm quote pilot'],
-    'quote-pilot.stop': ['إيقاف تجربة الأسعار', 'Stop quote pilot'],
+    'quote-pilot.arm': ['بدء تجربة الأسعار', 'Started a price test'],
+    'quote-pilot.stop': ['إيقاف تجربة الأسعار', 'Stopped a price test'],
     'sandbox.start': ['تجهيز التجربة', 'Prepared the sandbox'],
     'sandbox.reset': ['مسح التجربة', 'Erased the sandbox'],
     'source.add': ['إضافة مصدر', 'Added a source'],

@@ -1,167 +1,267 @@
 'use client';
 import { useState } from 'react';
-import { Card, Time, useAct, useApi, useT, type Row } from '../core';
+import { translate } from '@/i18n';
+import { TEST_PAGE } from '@/lib/day-path';
+import { A, Badge, Card, Empty, Money, Num, State, Time, useAct, useApi, useT, type Row } from '../core';
+import { Plain } from '../table';
 
-export function QuotePilot() {
+const TZ = 'Asia/Riyadh';
+const NAMES: Record<string, [string, string]> = { '1120': ['الراجحي', 'Al Rajhi'], '2010': ['سابك', 'SABIC'], '2222': ['أرامكو', 'Aramco'] };
+const TONE: Record<string, string> = { armed: 'queued', running: 'active', done: 'done', incomplete: 'failed', stopped: 'cancelled' };
+export const isOn = (p: Row) => p.status === 'armed' || p.status === 'running';
+
+/** Codes come from the test itself, the shared risk rules or the provider connection. */
+function useWhy() {
+  const { lang, t } = useT();
+  return (code?: string | null) =>
+    code ? (['test_reason', 'reason', 'conn_error'].map((k) => translate(lang, `${k}.${code}`, {}, null)).find((x) => x) ?? t('test.other_reason')) : null;
+}
+const Share = ({ s }: { s: string }) => {
   const { lang } = useT();
-  const ar = lang === 'ar';
-  const l = (a: string, e: string) => (ar ? a : e);
-  const [day, setDay] = useState('');
-  const [selected, setSelected] = useState('');
-  const { data, loading, error } = useApi('quote-pilot', 5000);
-  const { act, busy } = useAct();
-  const pilots = (data?.pilots ?? []) as Row[];
-  const p = pilots.find((r) => r.id === selected) ?? pilots[0];
-  const observations = ((data?.observations ?? []) as Row[]).filter((r) => r.pilot_id === p?.id);
-  const state = p?.state ?? {};
-  const events = (state.events ?? []) as Row[];
-  const cash = (n: number | null | undefined) => (n == null ? '—' : Number(n).toFixed(2) + ' SAR');
-  const names: Record<string, [string, string]> = {
-    armed: ['مجدول', 'Armed'],
-    running: ['يعمل', 'Running'],
-    done: ['مكتمل', 'Complete'],
-    incomplete: ['غير مكتمل', 'Incomplete'],
-    stopped: ['متوقف', 'Stopped'],
-    wait: ['انتظار', 'Wait'],
-    buy_request: ['طلب شراء ورقي', 'Paper buy request'],
-    buy_fill: ['شراء ورقي منفذ', 'Paper buy fill'],
-    cancel_buy: ['إلغاء شراء', 'Buy cancelled'],
-    sell_request: ['طلب بيع ورقي', 'Paper sell request'],
-    sell_fill: ['بيع ورقي منفذ', 'Paper sell fill'],
-  };
-  const label = (v: string) => (names[v] ? names[v][ar ? 0 : 1] : v);
   return (
-    <Card title={l('تجربة التداول الورقي بالأسعار المتأخرة', 'Delayed quote paper pilot')}>
-      <p>
-        {l(
-          'تجربة مستقلة باستخدام أسعار سهمك المجانية، للرموز 1120 و2010 و2222 كل 15 دقيقة. لا توجد شموع أو أوامر حقيقية، ولا تتغير محفظتك الأساسية.',
-          'Independent experiment using free Sahmk quotes for 1120, 2010 and 2222 every 15 minutes. No candles or real orders. Your main portfolio is unchanged.',
+    <span>
+      {NAMES[s]?.[lang === 'ar' ? 0 : 1]} <bdi className="muted">{s}</bdi>
+    </span>
+  );
+};
+/** Realized result plus what an open position is worth at the last price seen. */
+const worth = (p: Row) => {
+  const s = p.state ?? {};
+  const pos = s.position;
+  const last = pos && s.last?.[pos.symbol]?.price;
+  return { cash: s.cash ?? p.capital, pos, last, open: pos && last ? (last - pos.entry) * pos.qty - pos.fee : null, net: s.closed ? s.net : null };
+};
+
+/** A test that waits for its day or runs now: prices seen, the position, and the stop button. */
+export function TestNow({ p, seen }: { p: Row; seen: Row[] }) {
+  const { t } = useT();
+  const { act, busy } = useAct();
+  const w = worth(p);
+  const last = Object.values((p.state?.last ?? {}) as Record<string, Row>);
+  return (
+    <Card
+      className="hot"
+      title={t(p.status === 'running' ? 'test.is_running' : 'test.is_waiting')}
+      extra={<Badge v={TONE[p.status]} k="test_state" live={p.status === 'running'} />}
+    >
+      <div data-testid="price-test" className="stack">
+        <p>
+          <bdi>{p.session_date}</bdi> · {t('test.hours')} · {t('trade.capital')} <Money v={p.capital} cur="SAR" />
+        </p>
+        {last.length > 0 && (
+          <Plain
+            rows={last}
+            cols={[
+              { k: 'symbol', cell: (x) => <Share s={x.symbol} /> },
+              { k: 'price', label: 'test.price', cell: (x) => <Money v={x.price} cur="SAR" /> },
+              { k: 'market_at', label: 'test.market_at', cell: (x) => <Time v={x.market_at} tz={TZ} date={false} /> },
+            ]}
+          />
         )}
-      </p>
-      <p className="muted">
-        {l(
-          'قاعدة تجريبية آلية لا تمثل منهجية أبو عبدالله أو RAY: ارتفاع السعر المرصود 0.3%، إيقاف نظري 1%، هدف ضعفا المخاطرة. التنفيذ ورقي على ملاحظة لاحقة فقط، وقد تتجاوز الخسارة حد الإيقاف بين الملاحظات.',
-          'Illustrative rules only, not Abu Abdullah or RAY: 0.3% observed increase, 1% indicative stop, target twice planned risk. Fills use later observations only. Losses can exceed the stop between observations.',
-        )}
-      </p>
-      <p>
-        {l(
-          'الجلسة 10:00–15:00 بتوقيت الرياض. بيانات الإغلاق حتى 15:15 للمراجعة. أقصى 63 محاولة يوميًا داخل التجربة.',
-          'Riyadh session 10:00–15:00. Closing data through 15:15 for review. Up to 63 attempts per pilot day.',
-        )}
-      </p>
-      <label>
-        {l('تاريخ الجلسة القادمة', 'Next session date')}
-        <input type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-      </label>
-      <button className="primary" disabled={busy || !day} onClick={() => void act('quote-pilot.arm', { date: day })}>
-        {l('جدولة تجربة ورقية', 'Arm paper pilot')}
-      </button>
-      {loading && <p>{l('جار التحميل', 'Loading')}</p>}
-      {error && <p role="alert">{l('تعذر تحميل التجربة', 'Could not load pilot')}</p>}
-      {!!pilots.length && (
-        <>
-          <hr />
-          <label>
-            {l('الجلسات السابقة والمجدولة', 'Pilot history')}
-            <select value={p?.id ?? ''} onChange={(e) => setSelected(e.target.value)}>
-              {pilots.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.session_date} · {label(r.status)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>
-            <strong>{label(p.status)}</strong> · {l('المحاولات', 'Attempts')} {observations.length}/63 · {l('النقد الورقي', 'Paper cash')}{' '}
-            {cash(state.cash ?? p.capital)}
-            {' · '}
-            {l('الصافي المحقق', 'Realized net')} {cash(state.net ?? 0)}
+        {p.status === 'running' && (
+          <p className="small muted">
+            {t('test.seen', { ok: seen.filter((x) => x.result === 'ok').length, n: seen.length })}
+            {!last.length && ` · ${t('test.first')}`}
           </p>
-          {p.reason && <p role="status">{p.reason}</p>}
-          {state.position && (
-            <p role="status">
-              {l('مركز ورقي مفتوح لم يُغلق بعد', 'Open paper position with no verified exit')} · {state.position.symbol} · {state.position.qty}
-            </p>
-          )}
-          {state.pending && (
-            <p role="status">
-              {l('أمر بانتظار ملاحظة لاحقة', 'Order awaiting a later eligible observation')} · {state.pending.symbol}
-            </p>
-          )}
-          {['armed', 'running'].includes(p.status) && (
-            <button disabled={busy} onClick={() => void act('quote-pilot.stop', { id: p.id })}>
-              {l('أوقف التجربة', 'Stop pilot')}
-            </button>
-          )}
-          <h3>{l('قرارات وتنفيذ التجربة', 'Pilot decisions and fills')}</h3>
-          <div className="scroller">
-            <table>
-              <thead>
-                <tr>
-                  <th>{l('الرمز', 'Symbol')}</th>
-                  <th>{l('الحدث', 'Event')}</th>
-                  <th>{l('وقت القرار', 'Decision/receipt')}</th>
-                  <th>{l('وقت السوق', 'Market time')}</th>
-                  <th>{l('السعر', 'Price')}</th>
-                  <th>{l('الكمية', 'Quantity')}</th>
-                  <th>{l('رسوم', 'Fee')}</th>
-                  <th>{l('السبب', 'Reason')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...events].reverse().map((r, i) => (
-                  <tr key={i}>
-                    <td>{r.symbol}</td>
-                    <td>{label(r.kind)}</td>
-                    <td>
-                      <Time v={r.at} tz="Asia/Riyadh" />
-                    </td>
-                    <td>
-                      <Time v={r.market_at} tz="Asia/Riyadh" />
-                    </td>
-                    <td>{cash(r.price ?? r.observed_price)}</td>
-                    <td>{r.qty ?? '—'}</td>
-                    <td>{cash(r.fee)}</td>
-                    <td>{r.reason ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <h3>{l('مشاهدات الأسعار', 'Quote observations')}</h3>
-          <div className="scroller">
-            <table>
-              <thead>
-                <tr>
-                  <th>{l('الرمز', 'Symbol')}</th>
-                  <th>{l('السعر', 'Price')}</th>
-                  <th>{l('الحجم التراكمي', 'Cumulative volume')}</th>
-                  <th>{l('وقت السوق', 'Market time')}</th>
-                  <th>{l('وقت الوصول', 'Receipt time')}</th>
-                  <th>{l('النتيجة', 'Result')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {observations.map((r) => (
-                  <tr key={r.slot + r.symbol}>
-                    <td>{r.symbol}</td>
-                    <td>{cash(r.price)}</td>
-                    <td>{r.volume ?? '—'}</td>
-                    <td>
-                      <Time v={r.market_at} tz="Asia/Riyadh" />
-                    </td>
-                    <td>
-                      <Time v={r.received_at} tz="Asia/Riyadh" />
-                    </td>
-                    <td>{r.result}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        )}
+        {w.pos && (
+          <p className="note">
+            {t('test.open')} <Share s={w.pos.symbol} /> · <Num v={w.pos.qty} d={0} /> · {t('test.open_result')} <Money v={w.open} cur="SAR" sign />
+          </p>
+        )}
+        {p.state?.pending && (
+          <p className="note">
+            {t(p.state.pending.side === 'buy' ? 'test.pending_buy' : 'test.pending_sell')} <Share s={p.state.pending.symbol} />
+          </p>
+        )}
+        <div className="row">
+          <button className="btn stop" disabled={busy} onClick={() => act('quote-pilot.stop', { id: p.id }, 'test.stopped')}>
+            {t('test.stop')}
+          </button>
+        </div>
+        <p className="small muted">{t('test.stop_note')}</p>
+      </div>
+    </Card>
+  );
+}
+
+/** What still blocks a test, each with the page that fixes it. */
+export function TestReady({ ready }: { ready: Row }) {
+  const { t } = useT();
+  const items: [string, boolean, string][] = [
+    ['test.need_feed', ready.feed, 'settings/connections?add=1&provider=sahmk'],
+    ['test.need_wallet', ready.wallet, 'settings/connections?add=1&provider=internal_paper'],
+  ];
+  if (items.every((x) => x[1])) return null;
+  return (
+    <ul className="proofs" data-testid="test-ready">
+      {items.map(([k, ok, to]) => (
+        <li key={k} className={ok ? 'met' : 'unmet'}>
+          <span className="mark" aria-hidden>
+            {ok ? '✓' : '○'}
+          </span>
+          <span>
+            {t(k)}{' '}
+            {!ok && (
+              <>
+                <A to={to}>{t('start.connect')}</A> · <A to="settings/connections">{t('test.assign')}</A>
+              </>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One line for Today and other pages. */
+export function useTestLine() {
+  const { t } = useT();
+  const why = useWhy();
+  return (p: Row) => {
+    if (p.status === 'armed') return t('test.line_armed', { day: p.session_date });
+    const w = worth(p);
+    if (p.status === 'running') return t(w.pos ? 'test.line_open' : 'test.line_running');
+    if (w.net == null) return `${t(p.status === 'done' ? 'test.line_no_trade' : 'test.line_partial')} ${why(p.reason) ?? ''}`.trim();
+    return t('test.line_done', { net: `${w.net > 0 ? '+' : ''}${Number(w.net).toFixed(2)} SAR` });
+  };
+}
+
+/** Every test, and for the chosen one its decisions, its waits and each price that was read. */
+export function TestLog({ d }: { d: Row }) {
+  const { t } = useT();
+  const why = useWhy();
+  const [selected, setSelected] = useState('');
+  const pilots = d.pilots as Row[];
+  if (!pilots.length)
+    return (
+      <Card title={t('test.log')}>
+        <Empty k="price_tests" />
+      </Card>
+    );
+  const p = pilots.find((x) => x.id === selected) ?? pilots.find(isOn) ?? pilots[0];
+  const seen = (d.observations as Row[]).filter((x) => x.pilot_id === p.id);
+  const events = [...((p.state?.events ?? []) as Row[])].reverse();
+  const steps = events.filter((x) => x.kind !== 'wait');
+  const waits = events.length - steps.length;
+  const w = worth(p);
+  return (
+    <Card title={t('test.log')} className="trade-log">
+      <div className="stack" data-testid="test-log">
+        <label className="field narrow">
+          <span>{t('test.which')}</span>
+          <select value={p.id} onChange={(e) => setSelected(e.target.value)}>
+            {pilots.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.session_date} · {t(`test_state.${TONE[x.status]}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Plain
+          rows={[p]}
+          cols={[
+            { k: 'capital', label: 'trade.capital', cell: () => <Money v={p.capital} cur="SAR" /> },
+            { k: 'status', cell: () => <Badge v={TONE[p.status]} k="test_state" /> },
+            {
+              k: 'quotes',
+              label: 'test.quotes',
+              cell: () => (
+                <bdi className="num">
+                  {seen.filter((x) => x.result === 'ok').length} / {seen.length}
+                </bdi>
+              ),
+            },
+            { k: 'cash', label: 'test.cash', cell: () => <Money v={w.cash} cur="SAR" /> },
+            { k: 'net', label: 'test.net', cell: () => <Money v={w.net} cur="SAR" sign /> },
+          ]}
+        />
+        {p.reason && <p className="note warn">{why(p.reason)}</p>}
+        {!isOn(p) && w.pos && (
+          <p className="note warn">
+            {t('test.never_closed')} <Share s={w.pos.symbol} /> · <Num v={w.pos.qty} d={0} />
+          </p>
+        )}
+        {steps.length > 0 ? (
+          <ol className="time" aria-label={t('trade.steps')}>
+            {steps.map((x, i) => (
+              <li key={i} data-kind={x.kind}>
+                <span className="badge">{t(`test_event.${x.kind}`)}</span> <Share s={x.symbol} />{' '}
+                {x.qty != null && (
+                  <>
+                    <Num v={x.qty} d={0} /> ×{' '}
+                  </>
+                )}
+                <Money v={x.price ?? x.observed_price} cur="SAR" />
+                {x.fee != null && (
+                  <>
+                    {' '}
+                    · {t('test.fee')} <Money v={x.fee} cur="SAR" />
+                  </>
+                )}
+                {x.net != null && (
+                  <>
+                    {' '}
+                    · {t('test.net')} <Money v={x.net} cur="SAR" sign />
+                  </>
+                )}
+                {x.reason && ` · ${why(x.reason)}`}{' '}
+                <span className="muted small">
+                  <Time v={x.at} tz={TZ} zone />
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="muted">{t(p.status === 'armed' ? 'test.not_started' : isOn(p) ? 'test.no_orders_yet' : 'test.no_orders')}</p>
+        )}
+        {waits > 0 && <p className="small muted">{t('test.waits', { n: waits })}</p>}
+        {seen.length > 0 && (
+          <details>
+            <summary>{t('test.all_quotes', { n: seen.length })}</summary>
+            <Plain
+              rows={seen}
+              cols={[
+                { k: 'symbol', cell: (x) => <Share s={x.symbol} /> },
+                { k: 'price', label: 'test.price', cell: (x) => <Money v={x.price} cur="SAR" /> },
+                { k: 'volume', label: 'test.volume', cell: (x) => <Num v={x.volume} d={0} /> },
+                { k: 'market_at', label: 'test.market_at', cell: (x) => <Time v={x.market_at} tz={TZ} date={false} /> },
+                { k: 'received_at', label: 'test.received_at', cell: (x) => <Time v={x.received_at} tz={TZ} date={false} /> },
+                { k: 'result', label: 'test.result', cell: (x) => why(x.result) },
+              ]}
+            />
+          </details>
+        )}
+        <p className="small muted">{t('test.rule')}</p>
+      </div>
+    </Card>
+  );
+}
+
+/** The tab under Opportunities: the same test and log, started from Trade Today. */
+export function QuotePilot() {
+  const { t } = useT();
+  const r = useApi('quote-pilot', 5000);
+  const d = r.data;
+  const on = d?.pilots.find(isOn);
+  return (
+    <State of={r}>
+      {d && (
+        <>
+          <Card title={t('test.title')}>
+            <p>{t('test.about')}</p>
+            {!on && (
+              <div className="row">
+                <A to={TEST_PAGE} className="btn main">
+                  {t('test.go')}
+                </A>
+              </div>
+            )}
+          </Card>
+          {on && <TestNow p={on} seen={d.observations.filter((x: Row) => x.pilot_id === on.id)} />}
+          <TestLog d={d} />
         </>
       )}
-    </Card>
+    </State>
   );
 }

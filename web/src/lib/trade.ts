@@ -1,9 +1,9 @@
 import 'server-only';
 import { z } from 'zod';
-import { act, day, id, market, one, requestId, task, type Action } from './action-kit';
+import { act, approveLimits, day, id, market, one, requestId, task, type Action } from './action-kit';
 import { ApiError, type Q } from './db';
 import type { Space } from './http';
-import { LIMITS, ranged, stable } from './spec';
+import { LIMITS, ranged } from './spec';
 
 const LIVE = "account_id is null and status in ('running', 'paused')";
 
@@ -127,15 +127,7 @@ export const TRADE_ACTIONS: Record<string, Action> = {
         ]);
 
       // limits: a new approved version only when something changed
-      const [old] = await c.q<{ limits: unknown; version: number }>(
-        'select limits, version from risk_policies where space = $1 and exchange_id = $2 order by version desc limit 1',
-        at,
-      );
-      if (!old || stable(old.limits) !== stable(i.limits))
-        await c.q(
-          "insert into risk_policies (space, exchange_id, version, limits, approved_by) values ($1, $2, $3, $4, coalesce((select display_name from profiles where user_id = $5), 'owner'))",
-          [...at, (old?.version ?? 0) + 1, JSON.stringify(i.limits), c.user],
-        );
+      await approveLimits(c, i.exchange_id, i.limits);
 
       // strategy: the database refuses a version that has not passed evaluation for this market
       const [active] = await c.q<{ version_id: string | null }>('select version_id from active_now where space = $1 and exchange_id = $2', at);

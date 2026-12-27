@@ -30,6 +30,18 @@ The first block on the home page and the second page in the menu. In one form th
 
 There is still no broker and no real order. Code: `web/src/lib/trade.ts`, `web/src/components/pages/trade.tsx`, `supabase/migrations/20261224000200_trade_today.sql`.
 
+## Delayed Saudi price test
+
+In the real workspace, for the Saudi market, Trade Today also offers the test described in `QUOTE_PILOT.md`. It needs no strategy, so it can run before one has passed evaluation. It is a fixed rule on free prices that are 15 minutes late, and it only checks the pipeline.
+
+- The form takes the day, the capital and the limits. The capital is virtual cash of that test: the account and its ledger do not move. Pressing start approves the limits, opens the paper account if there is none and adds the three shares if they are missing.
+- The form names what is missing (Sahmk API as the main Saudi feed, the simulator as the paper wallet) and links to it. A data age limit under 18 minutes is refused, because every free price would be too old for it.
+- Each day can hold one test. A stopped test is final for that day.
+- On Today a waiting test completes Prepare, a running one is shown under Follow, and a finished one completes Follow. It never asks for a review and never appears on the road to profitability.
+- The log keeps every order, fill, fee and price that was read, with refused prices and the reason.
+
+Code: `web/src/lib/quote-pilot.ts`, `web/src/components/pages/quote-pilot.tsx`. Tests: `web/e2e/quote-pilot.spec.ts`.
+
 ## Road to profitability
 
 For each market five checks: success criteria approved by the owner, the final held-out test, enough paper trades, positive net after costs, drawdown within the limit. Only paper trades of the main account in live-monitored sessions count. Practice sessions, replays and everything in the sandbox are shown apart and never count. The figures are not judged before the sample reaches the owner's minimum. When every check is met the page says the paper evidence meets the criteria, that this guarantees nothing, and that real money is a separate decision.

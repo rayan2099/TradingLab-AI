@@ -435,7 +435,7 @@ export const UI: Pairs = {
     timeline: ['تسلسل الأحداث', 'Timeline'],
   },
   opp_tab: {
-    quotes: ['تجربة الأسعار المتأخرة', 'Quote pilot'],
+    quotes: ['تجربة الأسعار المتأخرة', 'Delayed price test'],
     opportunities: ['الفرص', 'Opportunities'],
     watch: ['قائمة المراقبة', 'Watchlist'],
     sessions: ['الجلسات', 'Sessions'],

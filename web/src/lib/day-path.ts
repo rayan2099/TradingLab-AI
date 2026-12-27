@@ -1,3 +1,5 @@
+/** Where a test on delayed prices is started, followed and read. */
+export const TEST_PAGE = 'trade?market=XSAU';
 /** The five steps of the owner's day, always in this order. Shared by the server and the pages. */
 export const STEPS = ['check', 'prepare', 'follow', 'review', 'improve'] as const;
 export type Step = (typeof STEPS)[number];
@@ -13,6 +15,8 @@ export type DayFacts = {
   /** finished sessions without a conclusion, whatever day they are from */
   unreviewed: number;
   reviewed_today: number;
+  /** tests on delayed prices that ended today; they need no conclusion and prove nothing */
+  tested: number;
   /** follow-ups due today or earlier */
   due: number;
 };
@@ -22,8 +26,8 @@ export function dayPath(f: DayFacts): DayPath {
   const ran = f.unreviewed > 0 || f.reviewed_today > 0;
   const state: Record<Step, [StepState, number]> = {
     check: [f.problems ? 'todo' : 'done', f.problems],
-    prepare: [f.setup || !(f.live || f.scheduled || ran) ? 'todo' : 'done', f.setup],
-    follow: [f.live ? 'now' : ran ? 'done' : 'wait', f.live],
+    prepare: [f.setup || !(f.live || f.scheduled || ran || f.tested) ? 'todo' : 'done', f.setup],
+    follow: [f.live ? 'now' : ran || f.tested ? 'done' : 'wait', f.live],
     review: [f.unreviewed ? 'todo' : f.reviewed_today ? 'done' : 'wait', f.unreviewed],
     improve: [f.due ? 'todo' : ran && !f.unreviewed ? 'done' : 'wait', f.due],
   };
@@ -31,9 +35,17 @@ export function dayPath(f: DayFacts): DayPath {
   return { steps, current: steps.find((s) => s.state === 'todo' || s.state === 'now')?.key ?? null, closed: steps.every((s) => s.state === 'done') };
 }
 
-/** The page on which a step is done. `review` is the oldest finished session still without a conclusion. */
-export const stepLink = (step: Step, review?: string | null) =>
-  step === 'follow' ? 'desk' : step === 'prepare' ? 'trade' : step === 'review' && review ? `sessions/${review}#review` : `overview#${step}`;
+/** The page on which a step is done. `review` is the oldest finished session still without a conclusion; `test`: only a price test is running. */
+export const stepLink = (step: Step, review?: string | null, test?: boolean) =>
+  step === 'follow'
+    ? test
+      ? TEST_PAGE
+      : 'desk'
+    : step === 'prepare'
+      ? 'trade'
+      : step === 'review' && review
+        ? `sessions/${review}#review`
+        : `overview#${step}`;
 
 /** What the paper record must show before the word profitable is used. Only trades of live-monitored sessions count. */
 export type Target = { min_trades: number; min_net_return_pct: number; max_drawdown_pct: number };

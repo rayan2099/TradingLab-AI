@@ -2,7 +2,7 @@
 import { stepLink, type DayPath, type Proof, type Step } from '@/lib/day-path';
 import { A, Badge, Card, Form, Money, Num, useAct, useApp, useT, type Row } from './core';
 
-export type Path = DayPath & { review: string | null; today: string };
+export type Path = DayPath & { review: string | null; today: string; test: boolean };
 const MARK = { todo: '!', now: '●', wait: '–', done: '✓' };
 /** The step a page belongs to, so the strip can show where the reader is. */
 const PAGE: Record<string, Step> = { trade: 'prepare', desk: 'follow', sessions: 'review' };
@@ -31,7 +31,7 @@ export function DayStrip({ page }: { page: string }) {
       {PAGE[page] === path.current && page !== 'sessions' ? (
         <span className="small muted">{t('day.here')}</span>
       ) : path.current ? (
-        <A to={stepLink(path.current, path.review)} className="btn main" data-testid="next-step">
+        <A to={stepLink(path.current, path.review, path.test)} className="btn main" data-testid="next-step">
           {t('day.next_step', { step: t(`day.${path.current}`) })}
         </A>
       ) : (

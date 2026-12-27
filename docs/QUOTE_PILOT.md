@@ -6,7 +6,7 @@ A paper-only experiment beside the normal candle-based trading engine. Its aim i
 
 Fetch the pilot branch with `git fetch origin`, switch to `dev/quote-paper-pilot` with `git switch dev/quote-paper-pilot`, and restart `bash scripts/local.sh` from the same checkout. The migration is additive. Do not reset the database or reimport lessons.
 
-On **Opportunities & Watchlists → Quote pilot** (`/work/opportunities?tab=quotes`), select a date within seven days and arm. The user must have the Saudi primary Sahmk API, all three test symbols (1120, 2010, 2222), an internal paper wallet, a positive paper cash balance and approved risk policy. The local worker must stay running. The date is explicit because the exchange holiday calendar is not fully verified. No quote request is made on Friday/Saturday or on a recorded holiday.
+On **Trade Today** (`/work/trade?market=XSAU`) choose the delayed price test, a day within seven days, the capital and the limits, then start. The user must have the Saudi primary Sahmk API and the internal paper wallet; the form adds the three test symbols (1120, 2010, 2222), the paper account and the approved limits when they are missing. The log is on the same page and under **Opportunities & Watchlists → Delayed price test**. The local worker must stay running. The date is explicit because the exchange holiday calendar is not fully verified. No quote request is made on Friday/Saturday or on a recorded holiday.
 
 ## Timing and constraints
 
@@ -14,5 +14,5 @@ On **Opportunities & Watchlists → Quote pilot** (`/work/opportunities?tab=quot
 - Validate provider symbol, delayed marker, actual market timestamp, price and data freshness. Store the receipt time separately; duplicates and older quote timestamps do not lead to decisions. Individual prices and cumulative volume are never treated as OHLCV nor interpolated.
 - The explicitly test-only strategy requests a buy after a 0.3% sampled price rise, subject to a nondecreasing reported cumulative volume if available, capital and current risk policy. A 1% indicative stop and 2R target exercise the exit workflow. Only one round trip is allowed. No AI API calls.
 - Fills require a subsequent observed price with market timestamp at or after the receipt timestamp of the order request. Fees and slippage are applied. The risk engine rechecks entry sizing. Exit requests are triggered by an observed stop, target, limit breach or time cutoff. No simulated fills at or after 15:00 receipt time. A position without an eligible closing observation is marked unresolved, never given an invented exit. Sparse delayed prices cannot guarantee stops or actual market execution.
-- Emergency stop, missing connections and risk policy failures halt the pilot or block decisions. The separate virtual cash starts at the main paper cash balance when armed; the normal ledger is not altered.
-- Current results are displayed only in Quote pilot, not mixed with validated strategy or model performance.
+- Emergency stop, missing connections and risk policy failures halt the pilot or block decisions. The separate virtual cash is the amount entered in Trade Today, or the main paper cash balance when none is given; the normal ledger is not altered.
+- Current results are displayed only in the test's own log and on Today, not mixed with validated strategy or model performance.

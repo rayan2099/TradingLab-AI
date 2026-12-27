@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dayPath, proof, stepLink, type DayFacts } from '../src/lib/day-path';
 
-const calm: DayFacts = { problems: 0, setup: 0, live: 0, scheduled: 0, unreviewed: 0, reviewed_today: 0, due: 0 };
+const calm: DayFacts = { problems: 0, setup: 0, live: 0, scheduled: 0, unreviewed: 0, reviewed_today: 0, tested: 0, due: 0 };
 const at = (f: Partial<DayFacts>) => {
   const p = dayPath({ ...calm, ...f });
   return { current: p.current, closed: p.closed, states: p.steps.map((s) => s.state).join(' ') };
@@ -23,6 +23,10 @@ describe('the five steps of the day', () => {
   it('brings an overdue follow-up and an old unreviewed session back on a new day', () => {
     expect(at({ scheduled: 1, due: 1 }).current).toBe('improve');
     expect(at({ scheduled: 1, unreviewed: 3 }).current).toBe('review');
+  });
+  it('counts a price test as prepared and followed, but never as a reviewed or finished day', () => {
+    expect(at({ tested: 1 })).toEqual({ current: null, closed: false, states: 'done done done wait wait' });
+    expect(stepLink('follow', null, true)).toBe('trade?market=XSAU');
   });
   it('puts a problem before everything else', () => {
     expect(at({ problems: 1, live: 1, unreviewed: 1, due: 1 }).current).toBe('check');
