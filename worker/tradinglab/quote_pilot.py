@@ -1,10 +1,16 @@
 """Poll a small, owner-armed Sahmk Free experiment without touching the main ledger."""
+import re
 from datetime import UTC, datetime, timedelta
 
 from . import connect
 from .db import J, exchange, one, rows
 from .engine.trading import policy_error
-from .quote_rules import decide, poll_slot, quote_fields
+from .quote_rules import decide, poll_slot, quote_fields, scan
+
+# The free plan's own lists: up to 50 shares with prices in one request. Three lists and at most one
+# single price a reading make 84 requests on a full day, inside the 100 the plan allows.
+LISTS = (("value", "stocks"), ("volume", "stocks"), ("gainers", "gainers"))
+FATAL = ("quota.used_up", "auth.bad_key", "auth.not_allowed", "conn.stopped")
 
 
 def finish(c, pilot, reason=None):
@@ -53,6 +59,8 @@ def advance(c, ex, now, pid):
         finish(c, p, "connection_or_risk_unavailable")
         return True
     c.execute("update quote_pilots set status='running' where id=%s and status='armed'", (pid,))
+    if p["universe"] == "scan":
+        return read_lists(c, p, source, slot, opens, closes)
     busy = False
     for sym in p["symbols"]:
         current = one(c, "select status,state from quote_pilots where id=%s", pid)
@@ -72,7 +80,7 @@ def advance(c, ex, now, pid):
             fields = quote_fields(data, receipt, opens, closes, min(20, policy["max_data_age_min"])) if str(data.get("symbol")) == sym else None
         except connect.ConnectError as err:
             c.execute("update quote_observations set result=%s,received_at=%s where id=%s", (err.code, datetime.now(UTC), attempted["id"]))
-            if err.code in ("quota.used_up", "auth.bad_key", "auth.not_allowed", "conn.stopped"):
+            if err.code in FATAL:
                 finish(c, {**p, "state": one(c, "select state from quote_pilots where id=%s", pid)["state"]}, err.code)
                 break
             continue
@@ -99,3 +107,64 @@ def advance(c, ex, now, pid):
                 decide(state, q, receipt, closes, float(p["capital"]), p["costs"], latest["limits"], float(instrument["lot"]))
                 c.execute("update quote_pilots set state=%s where id=%s", (J(state), pid))
     return busy
+
+
+def read_lists(c, p, source, slot, opens, closes):
+    """One reading of the scanned market. The slot is taken before any request, so a crash never repeats one."""
+    pid = p["id"]
+    if not one(c, "update quote_pilots set last_slot=%s where id=%s and status='running' and (last_slot is null or last_slot < %s) returning id", slot, pid, slot):
+        return False
+    link, found, names, failed = connect.open_link(c, source), {}, {}, None
+    max_age = min(20, one(c, "select (limits->>'max_data_age_min')::float8 a from risk_policies where owner_id=%s and space='work' and exchange_id='XSAU' order by version desc limit 1", p["owner_id"])["a"])
+
+    def take(sym, item, flag):
+        if not isinstance(sym, str) or not re.fullmatch(r"[0-9]{4}", sym) or sym in found:
+            return
+        # The lists may leave the marker out; the request itself asked for delayed prices. An explicit "not delayed" is refused.
+        item = item | {"is_delayed": item.get("is_delayed", flag)}
+        receipt = datetime.now(UTC)
+        found[sym] = (receipt, quote_fields(item, receipt, opens, closes, max_age))
+        names[sym] = [str(item.get(k) or "")[:80] for k in ("name", "name_en")]
+
+    def ask(path, **q):
+        nonlocal failed
+        try:
+            return link.get(path, data_mode="delayed", **q)
+        except connect.ConnectError as err:
+            failed = err.code
+            return None
+
+    for name, key in LISTS:
+        data = ask(f"/market/{name}/", index="TASI", limit=50)
+        if failed in FATAL:
+            break
+        for item in (data or {}).get(key) or []:
+            if isinstance(item, dict):
+                take(str(item.get("symbol")), item, data.get("is_delayed", True))
+    s = p["state"]
+    mine = (s.get("position") or s.get("pending") or {}).get("symbol")
+    if mine and mine not in found and failed not in FATAL:
+        data = ask(f"/quote/{mine}/")
+        if data and str(data.get("symbol")) == mine:
+            take(mine, data, None)
+
+    with c.transaction():
+        locked = one(c, "select status,state from quote_pilots where id=%s for update", pid)
+        for sym, (receipt, f) in found.items():
+            c.execute("""insert into quote_observations (owner_id,space,pilot_id,slot,symbol,received_at,result,market_at,price,volume)
+                values (%s,'work',%s,%s,%s,%s,%s,%s,%s,%s) on conflict (pilot_id,slot,symbol) do nothing""",
+                      (p["owner_id"], pid, slot, sym, receipt, "ok" if f else "invalid_or_stale", *(f or (None, None, None))))
+        state = locked["state"]
+        killed = one(c, "select 1 from kill_now where owner_id=%s and space='work' and active and (connection_id is null or connection_id=%s)", p["owner_id"], p["connection_id"])
+        latest = one(c, "select limits from risk_policies where owner_id=%s and space='work' and exchange_id='XSAU' order by version desc limit 1", p["owner_id"])
+        if locked["status"] == "running" and not killed and latest and not policy_error(latest["limits"]):
+            quotes = {sym: {"symbol": sym, "price": f[1], "volume": f[2], "market_at": f[0].astimezone(UTC).isoformat(), "received_at": r.isoformat()}
+                      for sym, (r, f) in found.items() if f}
+            state["names"] = state.get("names", {}) | {k: v for k, v in names.items() if any(v)}
+            scan(state, quotes, datetime.now(UTC), closes, float(p["capital"]), p["costs"], latest["limits"], len(found))
+            if failed:
+                state.setdefault("errors", []).append({"at": slot.isoformat(), "code": failed})
+            c.execute("update quote_pilots set state=%s where id=%s", (J(state), pid))
+    if failed in FATAL:
+        finish(c, {**p, "state": state}, failed)
+    return True

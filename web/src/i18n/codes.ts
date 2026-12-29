@@ -267,6 +267,7 @@ export const CODES: Pairs = {
     'exit.gap_stop': ['افتتح دون الإيقاف. الصافي {net} {currency}', 'Opened below the stop. Net {net} {currency}'],
     'exit.target': ['بلغ الهدف. الصافي {net} {currency}', 'Target reached. Net {net} {currency}'],
     'exit.session_end': ['أُغلق بنهاية الجلسة. الصافي {net} {currency}', 'Closed at the end of the session. Net {net} {currency}'],
+    'exit.risk_limit': ['بلغت الخسارة حد المخاطرة. الصافي {net} {currency}', 'The loss reached a risk limit. Net {net} {currency}'],
     'exit.time': ['انتهت مدة الاحتفاظ. الصافي {net} {currency}', 'Holding time ran out. Net {net} {currency}'],
   },
   'reason.exit_short': {
@@ -274,6 +275,7 @@ export const CODES: Pairs = {
     gap_stop: ['فجوة دون الإيقاف', 'Gap below the stop'],
     target: ['هدف', 'Target'],
     session_end: ['نهاية الجلسة', 'End of session'],
+    risk_limit: ['حد المخاطرة', 'Risk limit'],
     time: ['انتهاء المدة', 'Time limit'],
   },
   alert: {

@@ -65,13 +65,18 @@ export const DAY: Pairs = {
     title: ['تجربة الأسعار السعودية المتأخرة', 'Delayed Saudi price test'],
     option: ['تجربة الأسعار المتأخرة، دون استراتيجية', 'Delayed price test, no strategy'],
     about: [
-      'تختبر المسار كاملًا بأسعار سعودية حقيقية متأخرة 15 دقيقة لثلاثة أسهم: الراجحي وسابك وأرامكو. القاعدة ثابتة وبسيطة، وليست من دروس أبو عبدالله أو RAY، ولا تُحسب نتيجتها دليلًا على الربحية.',
-      'Tries the whole pipeline on real Saudi prices, 15 minutes late, for three shares: Al Rajhi, SABIC and Aramco. The rule is fixed and simple. It does not come from the Abu Abdullah or RAY lessons, and its result never counts as proof of profitability.',
+      'تختبر المسار كاملًا بأسعار سعودية حقيقية متأخرة 15 دقيقة. يبحث الراصد في قوائم الأكثر تداولًا والأكثر ارتفاعًا في تاسي، حتى 50 سهمًا في كل قائمة. القاعدة ثابتة وبسيطة، وليست من دروس أبو عبدالله أو RAY، ولا تُحسب نتيجتها دليلًا على الربحية.',
+      'Tries the whole pipeline on real Saudi prices, 15 minutes late. The Scanner searches the most traded and top gaining shares on TASI, up to 50 in each list. The rule is fixed and simple. It does not come from the Abu Abdullah or RAY lessons, and its result never counts as proof of profitability.',
     ],
     rule: [
       'القاعدة: شراء عند ارتفاع 0.3% بين قراءتين، إيقاف عند 1%، وهدف يساوي ضعفي المخاطرة، وصفقة واحدة في اليوم. القراءة كل 15 دقيقة، فقد تتجاوز الخسارة حد الإيقاف.',
       'The rule: buy after a 0.3% rise between two readings, stop at 1%, target at twice the risk, one trade a day. Prices are read every 15 minutes, so a loss can go past the stop.',
     ],
+    rule_scan: [
+      'القاعدة: في كل قراءة يختار الراصد أقوى سهم ارتفع 0.3% أو أكثر منذ القراءة السابقة وتجاوز تداوله اليوم 5 ملايين ريال. إيقاف عند 1%، وهدف يساوي ضعفي المخاطرة، وصفقة واحدة في اليوم. القراءة كل 15 دقيقة، فقد تتجاوز الخسارة حد الإيقاف.',
+      'The rule: at each reading the Scanner picks the share that rose most since the last one, by at least 0.3%, with more than SAR 5 million traded today. Stop at 1%, target at twice the risk, one trade a day. Prices are read every 15 minutes, so a loss can go past the stop.',
+    ],
+    some_quotes: ['أسعار آخر قراءة وأسهم الصفقة ({n})', 'Prices of the last reading and the traded shares ({n})'],
     when: [
       'من 10:15 إلى 15:15 بتوقيت الرياض، قراءة كل 15 دقيقة. أبقِ المنصة تعمل.',
       'From 10:15 to 15:15 Riyadh time, one reading every 15 minutes. Keep the platform running.',

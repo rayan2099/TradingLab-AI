@@ -62,7 +62,7 @@ for (const lang of ['ar', 'en'] as const)
          (select count(*) from tl.risk_policies where owner_id = $1)::int policies, (select count(*) from tl.accounts where owner_id = $1)::int accounts`,
       [user],
     );
-    expect(made[0]).toEqual({ ledger: 0, shares: 3, policies: 1, accounts: 1 });
+    expect(made[0]).toEqual({ ledger: 0, shares: 0, policies: 1, accounts: 1 });
 
     await page.goto('/work/overview');
     await expect(page.getByTestId('trade-hero')).toContainText(t('test.line_armed', { day }));
@@ -92,7 +92,7 @@ for (const lang of ['ar', 'en'] as const)
        select owner_id, 'work', id, x.slot, x.symbol, x.slot, x.slot, x.price, 1000, x.result from tl.quote_pilots,
          (values ($2::timestamptz, '2222', 25.0, 'ok'), ($2::timestamptz, '1120', null, 'invalid_or_stale'), ($2::timestamptz, '2010', null, 'quota.used_up')) x(slot, symbol, price, result)
        where owner_id = $1`,
-      [user, at(7, 45)],
+      [user, at(9, 45)],
     );
     await page.goto('/work/overview#follow');
     const follow = page.locator('[data-day=follow]');
@@ -119,6 +119,69 @@ for (const lang of ['ar', 'en'] as const)
     await page.goto('/work/opportunities?tab=quotes');
     await expect(page.getByTestId('test-log')).toBeVisible();
     await expect(page.getByRole('heading', { name: t('test.title') })).toBeVisible();
+  });
+
+for (const lang of ['ar', 'en'] as const)
+  test(`the desk follows the price test live, then keeps its day (${lang})`, async ({ page }, info) => {
+    const t = T(lang);
+    const user = await connected(await signUp(page, lang));
+    await page.goto('/work/trade');
+    const day = ((await get(page, 'work/quote-pilot')).days as string[]).at(-1)!;
+    const { id } = await act(page, 'quote-pilot.arm', { date: day, capital: 100000, limits: LIMITS, costs: COSTS }, 'work');
+    const { rows } = await db.query(
+      "select (now() at time zone 'Asia/Riyadh')::date::text today, extract(epoch from ((now() at time zone 'Asia/Riyadh')::date + time '10:00') at time zone 'Asia/Riyadh')::float8 open",
+    );
+    const at = (min: number) => new Date((rows[0].open + min * 60) * 1000).toISOString();
+    // four scanned readings of eight shares; the strongest riser is bought and still held
+    const price = (i: number, n: number) => (i ? 20 + i * 5 + (n % 2) * 0.02 : 40 + n * 0.4);
+    const symbols = ['4130', '1120', '2010', '2222', '6017', '2084', '1304', '7010'];
+    const names = Object.fromEntries(symbols.map((s, i) => [s, [`شركة ${i + 1}`, `Company ${i + 1}`]]));
+    const state = {
+      cash: 75_000,
+      position: { symbol: '4130', qty: 600, entry: 40.82, fee: 38, stop: 40.4, target: 41.66 },
+      names,
+      last: Object.fromEntries(symbols.map((s, i) => [s, { symbol: s, price: price(i, 3), market_at: at(75) }])),
+      events: [
+        { kind: 'scan', symbol: null, at: at(45), ok: 7, n: 8, found: 0, rise: 0, looking: false },
+        { kind: 'scan', symbol: '4130', at: at(60), ok: 8, n: 8, found: 1, rise: 1, looking: true },
+        { kind: 'buy_request', symbol: '4130', at: at(60), market_at: at(45), qty: 600, stop: 40.4 },
+        { kind: 'scan', symbol: null, at: at(75), ok: 8, n: 8, found: 0, rise: 0, looking: false },
+        { kind: 'buy_fill', symbol: '4130', at: at(75), market_at: at(60), price: 40.82, qty: 600, fee: 38 },
+        { kind: 'scan', symbol: null, at: at(90), ok: 8, n: 8, found: 0, rise: 0, looking: false },
+      ],
+    };
+    await db.query("update tl.quote_pilots set status = 'stopped', state = $2, session_date = $3 where id = $1", [id, JSON.stringify(state), rows[0].today]);
+    for (const [n, slot] of [45, 60, 75, 90].entries())
+      for (const [i, s] of symbols.entries())
+        await db.query(
+          "insert into tl.quote_observations (owner_id, space, pilot_id, slot, symbol, received_at, market_at, price, volume, result) values ($1, 'work', $2, $3, $4, $3, $5, $6, 900000, 'ok')",
+          [user, id, at(slot), s, at(slot - 15), price(i, n)],
+        );
+    const real = await get(page, 'work/desk?market=XSAU');
+    expect(real.run).toMatchObject({ test: true, date: rows[0].today, status: 'stopped' });
+    expect(real.symbols).toHaveLength(8);
+    // the same record as it looks at 11:31 of its own day
+    const clock = rows[0].open + 91 * 60;
+    await page.route('**/api/v1/work/desk?*', (r) => r.fulfill({ json: { ...real, run: { ...real.run, status: 'running', clock } } }));
+    await page.goto('/work/trade?market=XSAU');
+    await page.goto('/work/desk?market=XSAU');
+    await expect(page.getByTestId('desk-state')).toHaveText(t('desk.live'));
+    await expect(page.locator('main')).toContainText(t('desk.test'));
+    await expect(page.getByTestId('desk-total')).toHaveText('100,190.00');
+    await expect(page.locator('main')).toContainText('4130');
+    await expect(page.locator('main')).toContainText(names['4130'][lang === 'ar' ? 0 : 1]);
+    const text = await page.locator('main').innerText();
+    expect(text.match(/\b(undefined|NaN|null|Infinity|\[object)\b|\{\w+\}|\b(desk|job|exit|status)\.[a-z_]+/g) ?? []).toEqual([]);
+    await noOverflow(page, 'price test on the desk');
+    await shot(page, info, `desk-test-${lang}`);
+    await page
+      .getByRole('link', { name: t('desk.test_page') })
+      .first()
+      .click();
+    await expect(page.getByTestId('test-log')).toContainText(names['4130'][lang === 'ar' ? 0 : 1]);
+    await expect(page.getByTestId('test-log')).toContainText('32 / 32');
+    await noOverflow(page, 'scanned price test log');
+    await shot(page, info, `test-scan-log-${lang}`);
   });
 
 test('a running test shows its open position and can be stopped, once per day', async ({ page }, info) => {

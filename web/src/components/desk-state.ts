@@ -47,6 +47,8 @@ export type DeskData = {
   orders: Order[];
   events: { symbol: string; opp: string; state: string; reason: string; params: Params; at: number }[];
   decisions: { i: string; symbol: string; opp: string; verdict: string; reason: string; params: Params; evidence: Evidence[]; at: number }[];
+  /** what a price test did, already told line by line */
+  notes?: Line[];
 };
 
 export const JOBS = ['scanner', 'volume', 'checker', 'sizer', 'executor', 'stop', 'profit', 'logger'] as const;
@@ -64,7 +66,9 @@ export const known = (bars: Bar[] | undefined, at: number) => (bars ?? []).slice
 const amount = (v?: number | null) => v?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Everything the session recorded, told by the job it belongs to, oldest first. */
 export function story(d: DeskData): Line[] {
-  const out: Line[] = d.symbols.map((s) => ({ at: s.at, job: 'scanner', symbol: s.symbol, code: `watch_${s.state}`, reason: s.reason, params: s.params }));
+  const out: Line[] = d.notes
+    ? [...d.notes]
+    : d.symbols.map((s) => ({ at: s.at, job: 'scanner', symbol: s.symbol, code: `watch_${s.state}`, reason: s.reason, params: s.params }));
   for (const x of d.decisions) {
     const vol = x.evidence.find((e) => e.type === 'volume_ratio_min');
     if (vol)

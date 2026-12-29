@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { translate } from '@/i18n';
-import { TEST_PAGE } from '@/lib/day-path';
+import { DESK_PAGE, TEST_PAGE } from '@/lib/day-path';
 import { A, Badge, Card, Empty, Money, Num, State, Time, useAct, useApi, useT, type Row } from '../core';
 import { Plain } from '../table';
 
@@ -16,11 +16,13 @@ function useWhy() {
   return (code?: string | null) =>
     code ? (['test_reason', 'reason', 'conn_error'].map((k) => translate(lang, `${k}.${code}`, {}, null)).find((x) => x) ?? t('test.other_reason')) : null;
 }
-const Share = ({ s }: { s: string }) => {
+/** `names` comes from the scanned lists; the three shares of the first tests have their own. */
+const Share = ({ s, names }: { s: string; names?: Record<string, [string, string]> }) => {
   const { lang } = useT();
+  const own = NAMES[s] ?? names?.[s];
   return (
     <span>
-      {NAMES[s]?.[lang === 'ar' ? 0 : 1]} <bdi className="muted">{s}</bdi>
+      {own?.[lang === 'ar' ? 0 : 1] || own?.[lang === 'ar' ? 1 : 0]} <bdi className="muted">{s}</bdi>
     </span>
   );
 };
@@ -33,7 +35,7 @@ const worth = (p: Row) => {
 };
 
 /** A test that waits for its day or runs now: prices seen, the position, and the stop button. */
-export function TestNow({ p, seen }: { p: Row; seen: Row[] }) {
+export function TestNow({ p }: { p: Row }) {
   const { t } = useT();
   const { act, busy } = useAct();
   const w = worth(p);
@@ -52,7 +54,7 @@ export function TestNow({ p, seen }: { p: Row; seen: Row[] }) {
           <Plain
             rows={last}
             cols={[
-              { k: 'symbol', cell: (x) => <Share s={x.symbol} /> },
+              { k: 'symbol', cell: (x) => <Share s={x.symbol} names={p.state?.names} /> },
               { k: 'price', label: 'test.price', cell: (x) => <Money v={x.price} cur="SAR" /> },
               { k: 'market_at', label: 'test.market_at', cell: (x) => <Time v={x.market_at} tz={TZ} date={false} /> },
             ]}
@@ -60,21 +62,25 @@ export function TestNow({ p, seen }: { p: Row; seen: Row[] }) {
         )}
         {p.status === 'running' && (
           <p className="small muted">
-            {t('test.seen', { ok: seen.filter((x) => x.result === 'ok').length, n: seen.length })}
-            {!last.length && ` · ${t('test.first')}`}
+            {t('test.seen', { ok: p.seen.ok, n: p.seen.n })}
+            {!p.seen.n && ` · ${t('test.first')}`}
           </p>
         )}
         {w.pos && (
           <p className="note">
-            {t('test.open')} <Share s={w.pos.symbol} /> · <Num v={w.pos.qty} d={0} /> · {t('test.open_result')} <Money v={w.open} cur="SAR" sign />
+            {t('test.open')} <Share s={w.pos.symbol} names={p.state?.names} /> · <Num v={w.pos.qty} d={0} /> · {t('test.open_result')}{' '}
+            <Money v={w.open} cur="SAR" sign />
           </p>
         )}
         {p.state?.pending && (
           <p className="note">
-            {t(p.state.pending.side === 'buy' ? 'test.pending_buy' : 'test.pending_sell')} <Share s={p.state.pending.symbol} />
+            {t(p.state.pending.side === 'buy' ? 'test.pending_buy' : 'test.pending_sell')} <Share s={p.state.pending.symbol} names={p.state?.names} />
           </p>
         )}
         <div className="row">
+          <A to={DESK_PAGE} className="btn main">
+            {t('day.open_desk')}
+          </A>
           <button className="btn stop" disabled={busy} onClick={() => act('quote-pilot.stop', { id: p.id }, 'test.stopped')}>
             {t('test.stop')}
           </button>
@@ -142,8 +148,8 @@ export function TestLog({ d }: { d: Row }) {
   const p = pilots.find((x) => x.id === selected) ?? pilots.find(isOn) ?? pilots[0];
   const seen = (d.observations as Row[]).filter((x) => x.pilot_id === p.id);
   const events = [...((p.state?.events ?? []) as Row[])].reverse();
-  const steps = events.filter((x) => x.kind !== 'wait');
-  const waits = events.length - steps.length;
+  const steps = events.filter((x) => x.kind !== 'wait' && x.kind !== 'scan');
+  const waits = events.filter((x) => x.kind === 'wait' || (x.kind === 'scan' && x.looking && !x.found)).length;
   const w = worth(p);
   return (
     <Card title={t('test.log')} className="trade-log">
@@ -168,7 +174,7 @@ export function TestLog({ d }: { d: Row }) {
               label: 'test.quotes',
               cell: () => (
                 <bdi className="num">
-                  {seen.filter((x) => x.result === 'ok').length} / {seen.length}
+                  {p.seen.ok} / {p.seen.n}
                 </bdi>
               ),
             },
@@ -179,14 +185,14 @@ export function TestLog({ d }: { d: Row }) {
         {p.reason && <p className="note warn">{why(p.reason)}</p>}
         {!isOn(p) && w.pos && (
           <p className="note warn">
-            {t('test.never_closed')} <Share s={w.pos.symbol} /> · <Num v={w.pos.qty} d={0} />
+            {t('test.never_closed')} <Share s={w.pos.symbol} names={p.state?.names} /> · <Num v={w.pos.qty} d={0} />
           </p>
         )}
         {steps.length > 0 ? (
           <ol className="time" aria-label={t('trade.steps')}>
             {steps.map((x, i) => (
               <li key={i} data-kind={x.kind}>
-                <span className="badge">{t(`test_event.${x.kind}`)}</span> <Share s={x.symbol} />{' '}
+                <span className="badge">{t(`test_event.${x.kind}`)}</span> <Share s={x.symbol} names={p.state?.names} />{' '}
                 {x.qty != null && (
                   <>
                     <Num v={x.qty} d={0} /> ×{' '}
@@ -218,11 +224,11 @@ export function TestLog({ d }: { d: Row }) {
         {waits > 0 && <p className="small muted">{t('test.waits', { n: waits })}</p>}
         {seen.length > 0 && (
           <details>
-            <summary>{t('test.all_quotes', { n: seen.length })}</summary>
+            <summary>{t(p.universe === 'scan' ? 'test.some_quotes' : 'test.all_quotes', { n: seen.length })}</summary>
             <Plain
               rows={seen}
               cols={[
-                { k: 'symbol', cell: (x) => <Share s={x.symbol} /> },
+                { k: 'symbol', cell: (x) => <Share s={x.symbol} names={p.state?.names} /> },
                 { k: 'price', label: 'test.price', cell: (x) => <Money v={x.price} cur="SAR" /> },
                 { k: 'volume', label: 'test.volume', cell: (x) => <Num v={x.volume} d={0} /> },
                 { k: 'market_at', label: 'test.market_at', cell: (x) => <Time v={x.market_at} tz={TZ} date={false} /> },
@@ -232,7 +238,7 @@ export function TestLog({ d }: { d: Row }) {
             />
           </details>
         )}
-        <p className="small muted">{t('test.rule')}</p>
+        <p className="small muted">{t(p.universe === 'scan' ? 'test.rule_scan' : 'test.rule')}</p>
       </div>
     </Card>
   );
@@ -258,7 +264,7 @@ export function QuotePilot() {
               </div>
             )}
           </Card>
-          {on && <TestNow p={on} seen={d.observations.filter((x: Row) => x.pilot_id === on.id)} />}
+          {on && <TestNow p={on} />}
           <TestLog d={d} />
         </>
       )}

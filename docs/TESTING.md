@@ -53,7 +53,7 @@ These prove how the software behaves with simulators and local data. They do not
 | Trading desk: balance equals the account's own, nothing is shown before it arrived, live and replayed, day totals and earlier days agree with the trades, market hours | `web/e2e/desk.spec.ts`, `web/tests/desk.test.ts` |
 | The owner's day: five steps in order, one next button, a follow-up that returns, practice never counted as proof | `web/e2e/day.spec.ts`, `web/tests/day.test.ts`, `worker/tests/test_daily.py`, [DAILY_WORKFLOW.md](DAILY_WORKFLOW.md) |
 | Trade Today: money, limits and strategy are the ones set, all or nothing, one press is one start, refusals, one-session schedule, the log | `web/e2e/trade.spec.ts`, `test_a_one_session_schedule_*`, `test_trade_plans_are_private_*` |
-| Delayed Saudi price test: started from Trade Today, main ledger untouched, refusals, one per day, log, never evidence | `web/e2e/quote-pilot.spec.ts`, `test_quote_pilot.py`, `test_quote_rules.py` |
+| Delayed Saudi price test: started from Trade Today, main ledger untouched, refusals, one per day, log, never evidence, scanned lists inside the free quota, live on the Trading Desk | `web/e2e/quote-pilot.spec.ts`, `web/tests/desk-test.test.ts`, `test_quote_pilot.py`, `test_quote_rules.py` |
 | Written assignments: every suggested wording runs, an unclear one starts nothing and can be reworded | `lessons.spec.ts` "written assignments", `test_corrections.py` |
 
 ## Independent review of PR #1

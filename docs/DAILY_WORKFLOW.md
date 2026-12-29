@@ -34,7 +34,7 @@ There is still no broker and no real order. Code: `web/src/lib/trade.ts`, `web/s
 
 In the real workspace, for the Saudi market, Trade Today also offers the test described in `QUOTE_PILOT.md`. It needs no strategy, so it can run before one has passed evaluation. It is a fixed rule on free prices that are 15 minutes late, and it only checks the pipeline.
 
-- The form takes the day, the capital and the limits. The capital is virtual cash of that test: the account and its ledger do not move. Pressing start approves the limits, opens the paper account if there is none and adds the three shares if they are missing.
+- The form takes the day, the capital and the limits. The capital is virtual cash of that test: the account and its ledger do not move. Pressing start approves the limits and opens the paper account if there is none. No shares are chosen: the Scanner searches the market lists. The running day is shown live on the Trading Desk.
 - The form names what is missing (Sahmk API as the main Saudi feed, the simulator as the paper wallet) and links to it. A data age limit under 18 minutes is refused, because every free price would be too old for it.
 - Each day can hold one test. A stopped test is final for that day.
 - On Today a waiting test completes Prepare, a running one is shown under Follow, and a finished one completes Follow. It never asks for a review and never appears on the road to profitability.
