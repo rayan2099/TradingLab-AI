@@ -1,5 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
+import { TEST_PAGE } from '@/lib/day-path';
 import { marketClock, type Hours } from '@/lib/market-clock';
 import { A, Time, useApp, useT, type Row } from '../core';
 import type { DeskData } from '../desk-state';
@@ -119,7 +120,7 @@ export function Daily({ x }: { x: Ctx }) {
       {rows.map(({ p, end, price, net }) => (
         <tr key={p.id} className={end == null ? 'now' : ''}>
           <td>
-            <A to={`opportunities/${p.opp}`}>{p.symbol}</A>{' '}
+            <A to={d.run!.test ? TEST_PAGE : `opportunities/${p.opp}`}>{p.symbol}</A>{' '}
             <small className="muted">
               {pick(
                 d.symbols.find((s) => s.id === p.i),

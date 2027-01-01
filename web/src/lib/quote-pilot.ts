@@ -1,17 +1,10 @@
 import 'server-only';
 import { z } from 'zod';
-import { act, addInstrument, approveLimits, day, id, one, type Action } from './action-kit';
+import { act, approveLimits, day, id, one, type Action } from './action-kit';
 import { ApiError, type Q } from './db';
 import { LIMITS, ranged } from './spec';
 
 const MARKET = 'XSAU';
-/** The three shares the test follows, with the names used when the owner has not added them yet. */
-const SHARES: [string, string, string][] = [
-  ['1120', 'مصرف الراجحي', 'Al Rajhi Bank'],
-  ['2010', 'سابك', 'SABIC'],
-  ['2222', 'أرامكو السعودية', 'Saudi Aramco'],
-];
-const SYMBOLS = SHARES.map(([s]) => s);
 /** Free prices are 15 minutes old and are read within two minutes of each slot, so a stricter limit would refuse every one of them. */
 const MIN_AGE = 18;
 
@@ -82,17 +75,10 @@ export const QUOTE_ACTIONS: Record<string, Action> = {
       const capital = i.capital ?? account?.cash;
       if (!account || !capital || capital <= 0) throw new ApiError(409, 'quote.setup');
 
-      const have = await c.q<{ symbol: string }>("select symbol from instruments where space = 'work' and exchange_id = $1 and symbol = any($2::text[])", [
-        MARKET,
-        SYMBOLS,
-      ]);
-      for (const [symbol, name_ar, name_en] of SHARES)
-        if (!have.some((x) => x.symbol === symbol)) await addInstrument(c, { exchange_id: MARKET, symbol, name_ar, name_en });
-
       return one(
         c.q,
-        "insert into quote_pilots (space, session_date, connection_id, account_id, symbols, capital, costs) values ('work', $1, $2, $3, $4, $5, $6) returning id",
-        [i.date, feed, account.id, SYMBOLS, capital, JSON.stringify(account.costs)],
+        "insert into quote_pilots (space, session_date, connection_id, account_id, universe, symbols, capital, costs) values ('work', $1, $2, $3, 'scan', '{}', $4, $5) returning id",
+        [i.date, feed, account.id, capital, JSON.stringify(account.costs)],
       );
     },
   ),
@@ -102,18 +88,37 @@ export const QUOTE_ACTIONS: Record<string, Action> = {
   }),
 };
 
+type Row = Record<string, unknown>;
+/** The record without the prices and names of shares that nothing happened to. */
+const slim = (state: Row) => {
+  const names = state.names as Row | undefined;
+  if (!names) return state;
+  const used = new Set((state.events as { symbol: string | null }[]).map((e) => e.symbol));
+  const keep = (o: unknown) => Object.fromEntries(Object.entries((o ?? {}) as Row).filter(([k]) => used.has(k)));
+  return { ...state, names: keep(names), last: keep(state.last) };
+};
+
 /** The tests of the last sessions, what they observed, the days that can still be chosen, and what is missing before one can start. */
 export async function quotePilots(q: Q, space: string) {
   if (space !== 'work') return { pilots: [], observations: [], days: [], ready: null };
-  const pilots = await q<{ id: string; session_date: string }>(
-    `select id, created_at, session_date::text session_date, status, capital::float8 capital, state, reason,
-       session_date = (now() at time zone 'Asia/Riyadh')::date today from quote_pilots where space = $1 order by session_date desc limit 14`,
+  const pilots = await q<{ id: string; session_date: string; state: Row }>(
+    `select id, created_at, session_date::text session_date, status, universe, capital::float8 capital, state, reason,
+       session_date = (now() at time zone 'Asia/Riyadh')::date today,
+       (select json_build_object('ok', count(*) filter (where o.result = 'ok'), 'n', count(*)) from quote_observations o where o.pilot_id = p.id) seen
+     from quote_pilots p where space = $1 order by session_date desc limit 14`,
     [space],
   );
+  // a scanned day holds thousands of prices: the page gets the last reading and the shares the test acted on
   const observations = await q(
-    'select pilot_id,slot,symbol,market_at,received_at,price::float8 price,volume::float8 volume,result from quote_observations where space=$1 and pilot_id=any($2::uuid[]) order by slot desc,symbol',
+    `select o.pilot_id, o.slot, o.symbol, o.market_at, o.received_at, o.price::float8 price, o.volume::float8 volume, o.result
+     from quote_observations o join quote_pilots p on p.id = o.pilot_id
+     where o.space = $1 and o.pilot_id = any($2::uuid[]) and (p.universe = 'fixed'
+       or o.slot = (select max(x.slot) from quote_observations x where x.pilot_id = p.id)
+       or exists (select 1 from jsonb_array_elements(p.state->'events') e where e->>'symbol' = o.symbol and e->>'kind' <> 'scan'))
+     order by o.slot desc, o.price * o.volume desc nulls last, o.symbol`,
     [space, pilots.map((p) => p.id)],
   );
+  for (const p of pilots) p.state = slim(p.state);
   const used = pilots.map((p) => p.session_date);
   return {
     pilots,

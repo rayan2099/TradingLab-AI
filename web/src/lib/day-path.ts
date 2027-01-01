@@ -1,5 +1,6 @@
 /** Where a test on delayed prices is started, followed and read. */
 export const TEST_PAGE = 'trade?market=XSAU';
+export const DESK_PAGE = 'desk?market=XSAU';
 /** The five steps of the owner's day, always in this order. Shared by the server and the pages. */
 export const STEPS = ['check', 'prepare', 'follow', 'review', 'improve'] as const;
 export type Step = (typeof STEPS)[number];

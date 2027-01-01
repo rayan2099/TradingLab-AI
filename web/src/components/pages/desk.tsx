@@ -1,6 +1,7 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { TEST_PAGE } from '@/lib/day-path';
 import { Bot } from '../bots';
 import { A, Empty, State, useApi, useApp, useT } from '../core';
 import { C, H, JOBS, L, O, T, V, ema, known, macd, moment, profile, rsi, story, vwap, type Bar, type DeskData, type Job, type Line } from '../desk-state';
@@ -49,7 +50,7 @@ export function DeskPage() {
   const { space } = useApp();
   return (
     <div className="desk">
-      {space === 'work' && (
+      {space === 'work' && !r.data?.run?.test && (
         <A to="opportunities?tab=quotes" className="btn">
           {t('opp_tab.quotes')}
         </A>
@@ -100,7 +101,18 @@ function Desk({ d }: { d: DeskData }) {
   const symbol = d.symbols.find((s) => s.id === (focus ?? m.fills[0]?.i)) ?? d.symbols[0];
   const wins = m.wins;
   const moving = running || playing;
-  const state = at != null ? 'replaying' : running ? 'live' : run.status === 'paused' ? 'paused' : run.status === 'done' ? 'ended' : 'stopped';
+  const state =
+    at != null
+      ? 'replaying'
+      : run.status === 'armed'
+        ? 'waiting'
+        : running
+          ? 'live'
+          : run.status === 'paused'
+            ? 'paused'
+            : run.status === 'done'
+              ? 'ended'
+              : 'stopped';
   const x: Ctx = { d, m, now, time, cash, cur: run.currency, focus: setFocus };
   return (
     <>
@@ -109,7 +121,7 @@ function Desk({ d }: { d: DeskData }) {
         <div>
           <h1>{t('desk.title')}</h1>
           <p>
-            <span className="chip">{t('desk.paper')}</span>
+            <span className="chip">{t(run.test ? 'desk.test' : 'desk.paper')}</span>
             <span className={`dot ${moving ? 'on' : ''}`} aria-hidden />
             <span data-testid="desk-state">{t(`desk.${state}`)}</span>
             <N>{time(now)}</N>
@@ -129,12 +141,12 @@ function Desk({ d }: { d: DeskData }) {
         </div>
       </header>
       <div className="player">
-        {run.status === 'done' && (
+        {run.status === 'done' && !run.test && (
           <A to={`sessions/${run.id}#review`} className="btn main">
             {t('day.review_go')}
           </A>
         )}
-        {!running && (
+        {!running && run.status !== 'armed' && (
           <button
             className="btn play"
             onClick={() => {
@@ -165,10 +177,11 @@ function Desk({ d }: { d: DeskData }) {
             {t('desk.to_now')}
           </button>
         )}
-        <A to={`sessions/${run.id}`} className="small">
-          {t('desk.session_page')}
+        <A to={run.test ? TEST_PAGE : `sessions/${run.id}`} className="small">
+          {t(run.test ? 'desk.test_page' : 'desk.session_page')}
         </A>
       </div>
+      {run.test && <p className="small muted">{t('desk.test_note')}</p>}
       <Glance x={x} />
       <Clocks />
       <Team x={x} said={said} moving={moving} />
@@ -185,7 +198,7 @@ function Desk({ d }: { d: DeskData }) {
         </div>
       </div>
       <p className="small muted">
-        {t('desk.one_worker')} {t('desk.display_only')}
+        {t('desk.one_worker')} {!run.test && t('desk.display_only')}
       </p>
     </>
   );
@@ -265,9 +278,9 @@ function Team({ x, said, moving }: { x: Ctx; said: Line[]; moving: boolean }) {
   const best = [...m.closed].sort((a, b) => b.net! - a.net!);
   const count = (code: (l: Line) => boolean) => new Set(said.filter(code).map((l) => l.opp ?? l.symbol)).size;
   const facts: [string, ReactNode][] = [
-    ['desk.checked', d.symbols.length],
-    ['desk.found', count((l) => l.code === 'found')],
-    ['desk.refused', count((l) => ['check_no', 'check_missing', 'refused'].includes(l.code))],
+    ['desk.checked', d.run!.test ? Math.max(0, ...said.filter((l) => l.code === 'test_read').map((l) => l.params!.ok)) : d.symbols.length],
+    ['desk.found', count((l) => l.code === 'found' || l.code === 'test_order')],
+    ['desk.refused', count((l) => ['check_no', 'check_missing', 'refused', 'test_cancelled'].includes(l.code))],
     ['desk.bought', count((l) => l.code === 'bought')],
     ['desk.best', best[0] ? `${best[0].symbol} ${cash(best[0].net!, true)}` : '—'],
     ['desk.worst', best.length ? `${best.at(-1)!.symbol} ${cash(best.at(-1)!.net!, true)}` : '—'],
@@ -492,14 +505,24 @@ function Market({ x, s }: { x: Ctx; s: DeskData['symbols'][number] }) {
   const net = open?.now ?? closed[0]?.net;
   const seen = d.decisions.findLast((v) => v.i === s.id && v.at <= now);
   const pct = (a?: number, z?: number) => (a && z ? (z / a - 1) * 100 : null);
-  const tiles: [string, string, string?][] = [
-    ['desk.price', cash(b?.[C] ?? NaN)],
-    ['desk.change5', ...signed(pct(before?.[C], b?.[C]))],
-    ['desk.day_change', ...signed(pct(first?.[O], b?.[C]))],
-    ['desk.volume5', b ? short(b[V]) : '—'],
-    ['desk.rel_volume', b && mean ? `${fmt(b[V] / mean, 1)}x` : '—'],
-    ['desk.stop', p ? cash(p.stop) : '—'],
-  ];
+  const test = !!d.run!.test;
+  const tiles: [string, string, string?][] = test
+    ? [
+        ['desk.price', cash(b?.[C] ?? NaN)],
+        ['desk.price_time', b ? time(b[T]) : '—'],
+        ['desk.change_reading', ...signed(pct(before?.[C], b?.[C]))],
+        ['desk.change_first', ...signed(pct(first?.[C], b?.[C]))],
+        ['desk.volume_day', b ? short(b[V]) : '—'],
+        ['desk.stop', p ? cash(p.stop) : '—'],
+      ]
+    : [
+        ['desk.price', cash(b?.[C] ?? NaN)],
+        ['desk.change5', ...signed(pct(before?.[C], b?.[C]))],
+        ['desk.day_change', ...signed(pct(first?.[O], b?.[C]))],
+        ['desk.volume5', b ? short(b[V]) : '—'],
+        ['desk.rel_volume', b && mean ? `${fmt(b[V] / mean, 1)}x` : '—'],
+        ['desk.stop', p ? cash(p.stop) : '—'],
+      ];
   const head = (
     <div className="sym">
       <Coin s={s.symbol} />
@@ -518,64 +541,194 @@ function Market({ x, s }: { x: Ctx; s: DeskData['symbols'][number] }) {
   );
   return (
     <Panel
-      extra="5m"
-      tabs={[
+      extra={test ? '15m' : '5m'}
+      tabs={(
         [
-          'desk.chart',
-          <div key="c">
-            {head}
-            <dl className="mini">
-              {b &&
-                tiles.map(([k, v, c]) => (
-                  <div key={k}>
-                    <dt>{t(k)}</dt>
-                    <dd>
-                      <N className={c}>{v}</N>
-                    </dd>
-                  </div>
-                ))}
-            </dl>
-            {b ? (
-              <Candles key={s.id} bars={bars} opens={d.run!.opens} positions={mine} now={now} time={time} cur={x.cur} label={s.symbol} />
-            ) : (
-              <p className="muted">{t('desk.no_bars')}</p>
-            )}
-          </div>,
-        ],
-        ['desk.trades', <Closed key="t" x={x} rows={closed} open={open ? [open] : []} />],
-        [
-          'desk.info',
-          <div key="i" className="info">
-            {head}
-            {!seen && <p className="muted">{t('desk.no_decision')}</p>}
-            {seen && (
-              <>
-                <p>
-                  <b>{t(`verdict.${seen.verdict}`)}</b> · {reason(seen.reason, seen.params)} · <N>{time(seen.at)}</N>
-                </p>
-                <ul>
-                  {seen.evidence.map((e, i) => (
-                    <li key={i} className={e.state}>
-                      <span aria-hidden>{e.state === 'met' ? '✓' : e.state === 'missing' ? '?' : '✕'}</span>
-                      <span>{t(`cond.${e.type}`)}</span>
-                      <N>
-                        {fmt(e.value)} / {fmt(e.threshold)}
-                      </N>
-                    </li>
+          [
+            'desk.chart',
+            <div key="c">
+              {head}
+              <dl className="mini">
+                {b &&
+                  tiles.map(([k, v, c]) => (
+                    <div key={k}>
+                      <dt>{t(k)}</dt>
+                      <dd>
+                        <N className={c}>{v}</N>
+                      </dd>
+                    </div>
                   ))}
-                </ul>
-                <A to={`opportunities/${seen.opp}`} data-space={space}>
-                  {t('desk.more')}
-                </A>
-              </>
-            )}
-          </div>,
-        ],
-      ]}
+              </dl>
+              {b && test ? (
+                <Readings key={s.id} bars={bars} run={d.run!} positions={mine} now={now} time={time} cur={x.cur} label={s.symbol} />
+              ) : b ? (
+                <Candles key={s.id} bars={bars} opens={d.run!.opens} positions={mine} now={now} time={time} cur={x.cur} label={s.symbol} />
+              ) : (
+                <p className="muted">{t(test ? 'desk.no_prices' : 'desk.no_bars')}</p>
+              )}
+            </div>,
+          ],
+          ['desk.trades', <Closed key="t" x={x} rows={closed} open={open ? [open] : []} />],
+          [
+            'desk.info',
+            <div key="i" className="info">
+              {head}
+              {!seen && <p className="muted">{t('desk.no_decision')}</p>}
+              {seen && (
+                <>
+                  <p>
+                    <b>{t(`verdict.${seen.verdict}`)}</b> · {reason(seen.reason, seen.params)} · <N>{time(seen.at)}</N>
+                  </p>
+                  <ul>
+                    {seen.evidence.map((e, i) => (
+                      <li key={i} className={e.state}>
+                        <span aria-hidden>{e.state === 'met' ? '✓' : e.state === 'missing' ? '?' : '✕'}</span>
+                        <span>{t(`cond.${e.type}`)}</span>
+                        <N>
+                          {fmt(e.value)} / {fmt(e.threshold)}
+                        </N>
+                      </li>
+                    ))}
+                  </ul>
+                  <A to={`opportunities/${seen.opp}`} data-space={space}>
+                    {t('desk.more')}
+                  </A>
+                </>
+              )}
+            </div>,
+          ],
+        ] as [string, ReactNode][]
+      ).filter(([k]) => !test || k !== 'desk.info')}
     />
   );
 }
 const signed = (v: number | null): [string, string] => [v == null ? '—' : `${fmt(v, 2, true)}%`, tone(v ?? 0)];
+
+/** Single prices read every fifteen minutes: a line through points, because there are no candles to draw. */
+function Readings({
+  bars,
+  run,
+  positions,
+  now,
+  time,
+  cur,
+  label,
+}: {
+  bars: Bar[];
+  run: NonNullable<DeskData['run']>;
+  positions: DeskData['positions'];
+  now: number;
+  time: (v: number) => string;
+  cur: string;
+  label: string;
+}) {
+  const { t } = useT();
+  const [ref, w] = useWidth();
+  const [hover, setHover] = useState<number | null>(null);
+  const [PAD, TOP, HT] = [66, 34, 300];
+  const plot = Math.max(120, w - PAD);
+  const held = positions.at(-1);
+  const levels: [string, number][] = held
+    ? [
+        ['desk.entry', held.entry],
+        ['desk.stop', held.stop],
+        ['desk.target', held.target],
+      ]
+    : [];
+  const vs = [...bars.map((b) => b[C]), ...levels.map((l) => l[1])];
+  const room = (Math.max(...vs) - Math.min(...vs) || vs[0] * 0.01) * 0.12;
+  const [lo, hi] = [Math.min(...vs) - room, Math.max(...vs) + room];
+  const y = (v: number) => TOP + ((hi - v) / (hi - lo)) * (HT - TOP - 60);
+  const cx = (s: number) => 8 + ((s - run.opens) / (run.closes + 1020 - run.opens)) * (plot - 16);
+  const last = bars.at(-1)!;
+  const at = bars[hover ?? bars.length - 1] ?? last;
+  const marks = positions.flatMap((p) => [
+    { at: p.opened, price: p.entry, side: 'buy', text: `B ${fmt(p.entry)}` },
+    ...(p.closed != null && p.closed <= now ? [{ at: p.closed, price: p.exit!, side: 'sell', text: `S ${fmt(p.net, 0, true)}` }] : []),
+  ]);
+  return (
+    <div ref={ref} dir="ltr" className="plot">
+      {w > 0 && (
+        <svg
+          width={w}
+          height={HT}
+          role="img"
+          aria-label={`${label}, 15m, ${fmt(last[C])} ${cur}`}
+          onPointerMove={(e) => {
+            const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
+            setHover(bars.reduce((a, b, i) => (Math.abs(cx(b[T]) - x) < Math.abs(cx(bars[a][T]) - x) ? i : a), 0));
+          }}
+          onPointerLeave={() => setHover(null)}
+        >
+          <g className="grid">
+            {[0.1, 0.5, 0.9]
+              .map((k) => lo + (hi - lo) * k)
+              .map((v) => (
+                <g key={v}>
+                  <line x1="0" x2={plot} y1={y(v)} y2={y(v)} />
+                  {Math.abs(y(v) - y(at[C])) > 18 && (
+                    <text x={plot + 8} y={y(v) + 4}>
+                      {fmt(v)}
+                    </text>
+                  )}
+                </g>
+              ))}
+            {[0, 1, 2, 3, 4, 5]
+              .map((h) => run.opens + h * 3600)
+              .filter((s) => s <= run.closes)
+              .map((s) => (
+                <text key={s} x={Math.max(18, cx(s))} y={HT - 5} textAnchor="middle">
+                  {time(s)}
+                </text>
+              ))}
+          </g>
+          {levels.map(([k, v]) => (
+            <g key={k}>
+              <line x1="0" x2={plot} y1={y(v)} y2={y(v)} className="dash" />
+              <text x="6" y={y(v) - 6} className="lbl">
+                {t(k)} {fmt(v)}
+              </text>
+            </g>
+          ))}
+          <polyline points={bars.map((b) => `${cx(b[T]).toFixed(1)},${y(b[C]).toFixed(1)}`).join(' ')} fill="none" stroke={BLUE} strokeWidth="2" />
+          {bars.map((b) => (
+            <circle key={b[T]} cx={cx(b[T])} cy={y(b[C])} r="4" fill={BLUE} />
+          ))}
+          {marks.map((k) => {
+            const wide = k.text.length * 7.4 + 18;
+            const left = Math.max(2, Math.min(plot - wide - 2, cx(k.at) - wide / 2));
+            const Y = k.side === 'sell' ? 4 : HT - 50;
+            return (
+              <g key={`${k.side}${k.at}`} className={`mark ${k.side}`}>
+                <line x1={cx(k.at)} x2={cx(k.at)} y1={k.side === 'sell' ? Y + 24 : Y} y2={y(k.price)} />
+                <rect x={left} y={Y} width={wide} height="24" rx="12" />
+                <text x={left + wide / 2} y={Y + 16.5} textAnchor="middle">
+                  {k.text}
+                </text>
+                <circle cx={cx(k.at)} cy={y(k.price)} r="4" />
+              </g>
+            );
+          })}
+          <g className="tag">
+            <rect x={plot + 2} y={y(at[C]) - 12} width={PAD - 4} height="24" rx="5" fill="#1668c4" />
+            <text x={plot + PAD / 2} y={y(at[C]) + 4.5} textAnchor="middle">
+              {fmt(at[C])}
+            </text>
+          </g>
+          {hover != null && (
+            <g className="cross">
+              <line x1={cx(at[T])} x2={cx(at[T])} y1={TOP - 8} y2={HT - 22} />
+              <rect x={Math.max(0, Math.min(plot - 48, cx(at[T]) - 24))} y={HT - 19} width="48" height="18" rx="4" />
+              <text x={Math.max(24, Math.min(plot - 24, cx(at[T])))} y={HT - 5} textAnchor="middle">
+                {time(at[T])}
+              </text>
+            </g>
+          )}
+        </svg>
+      )}
+    </div>
+  );
+}
 
 type Mark = { t: number; side: 'buy' | 'sell'; price: number; text: string };
 function Candles({
@@ -964,7 +1117,7 @@ function Closed({ x, rows, open }: { x: Ctx; rows: DeskData['positions']; open: 
             return (
               <tr key={p.id}>
                 <td>
-                  <A to={`opportunities/${p.opp}`}>{p.symbol}</A>
+                  <A to={x.d.run!.test ? TEST_PAGE : `opportunities/${p.opp}`}>{p.symbol}</A>
                 </td>
                 <td>
                   <N>{p.qty}</N>
@@ -1049,7 +1202,7 @@ function Scanner({ x, said, current }: { x: Ctx; said: Line[]; current?: string 
   return (
     <Panel
       className="scan"
-      extra={t('desk.n_symbols', { n: list.length })}
+      extra={d.run!.test ? t('desk.top_traded', { n: list.length }) : t('desk.n_symbols', { n: list.length })}
       tabs={[
         [
           'desk.scanner',
@@ -1059,7 +1212,7 @@ function Scanner({ x, said, current }: { x: Ctx; said: Line[]; current?: string 
                 <button onClick={() => x.focus(s.id)} aria-pressed={s.id === current}>
                   <Coin s={s.symbol} />
                   <strong>{s.symbol}</strong>
-                  <span className="mid">{day == null ? t(`watch.${s.state}`) : t('desk.day_change')}</span>
+                  <span className="mid">{day == null ? t(`watch.${s.state}`) : t(d.run!.test ? 'desk.change_first' : 'desk.day_change')}</span>
                   <N className={held ? '' : tone(day ?? 0)}>{day == null ? '' : `${fmt(day, 1, true)}%`}</N>
                   {held ? (
                     <b>{t('desk.holding')}</b>

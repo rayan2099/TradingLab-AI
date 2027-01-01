@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from tradinglab.quote_rules import decide, poll_slot, quote_fields
+from tradinglab.quote_rules import decide, poll_slot, quote_fields, scan
 
 OPEN = datetime(2026, 12, 27, 7, tzinfo=UTC)
 CLOSE = OPEN + timedelta(hours=5)
@@ -81,3 +81,48 @@ def test_new_fill_rechecks_risk_and_price_gap():
     step(s, 15, 20.1)
     step(s, 45, 20.2, POLICY | {"max_data_age_min": 5})
     assert "position" not in s and s["events"][-1]["kind"] == "cancel_buy"
+
+
+def reading(state, m, prices, volume=1_000_000, policy=POLICY):
+    """One scanned reading: {symbol: price}, all from the same market minute."""
+    at, now = OPEN + timedelta(minutes=m), OPEN + timedelta(minutes=m + 15, seconds=10)
+    quotes = {s: {"symbol": s, "price": p, "volume": volume + m, "market_at": at.isoformat(), "received_at": now.isoformat()} for s, p in prices.items()}
+    scan(state, quotes, now, CLOSE, 100_000, COSTS, policy)
+    return state["events"]
+
+
+def test_scan_takes_the_strongest_riser_and_follows_only_that_share():
+    s = {}
+    reading(s, 0, {"1111": 20, "3333": 40, "4444": 10})
+    assert s["events"][-1] == s["events"][0] and s["events"][0]["found"] == 0
+    reading(s, 15, {"1111": 20.1, "3333": 40.8, "4444": 10})
+    assert s["pending"]["symbol"] == "3333"
+    assert [e for e in s["events"] if e["kind"] == "scan"][-1]["found"] == 2
+    reading(s, 45, {"1111": 25, "3333": 40.8, "4444": 12})   # stronger risers elsewhere change nothing now
+    assert s["position"]["symbol"] == "3333"
+    assert s["position"]["qty"] * s["position"]["entry"] <= 25_000
+    reading(s, 60, {"1111": 26})                              # the held share is missing: no invented price
+    assert s["position"] and "pending" not in s
+    reading(s, 75, {"3333": 43})
+    assert s["pending"]["side"] == "sell"
+    reading(s, 105, {"3333": 43})
+    assert s["closed"] and s["net"] > 0
+    n = len([e for e in s["events"] if e["kind"] == "buy_request"])
+    reading(s, 120, {"1111": 27})
+    reading(s, 135, {"1111": 29})
+    assert len([e for e in s["events"] if e["kind"] == "buy_request"]) == n == 1
+
+
+def test_scan_ignores_thin_shares_old_prices_and_late_signals():
+    s = {}
+    reading(s, 0, {"1111": 20}, volume=1000)
+    reading(s, 15, {"1111": 21}, volume=1000)
+    assert "pending" not in s and s["events"][-1]["found"] == 0
+    s = {}
+    reading(s, 0, {"1111": 20})
+    reading(s, 60, {"1111": 21})      # an hour apart is not "since the last reading"
+    assert "pending" not in s
+    s = {}
+    reading(s, 180, {"1111": 20})
+    reading(s, 195, {"1111": 21})     # after 13:15 nothing new is bought
+    assert "pending" not in s and s["events"][-1]["found"] == 1 and s["events"][-1]["looking"] is False

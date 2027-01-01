@@ -119,3 +119,42 @@ def decide(state, q, now, close, capital, costs, policy, lot):
         event("buy_request", qty=qty, stop=stop)
     else:
         event("wait", reason=why)
+
+
+# ---------------------------------------------------------------- the scanner
+MIN_RISE = 1.003          # the same 0.3% as decide()
+MIN_TRADED = 5_000_000    # SAR changed hands so far today, so that a paper order stays small beside real trading
+MAX_GAP = timedelta(minutes=25)   # two neighbouring readings; an older price is not "the reading before"
+
+
+def scan(state, quotes, now, close, capital, costs, policy, seen=None):
+    """One reading of the whole list. The share already held or ordered is followed alone;
+    otherwise the strongest risers that trade enough are offered to the same rule, best first."""
+    last = state.setdefault("last", {})
+    before = dict(last)
+    busy = (state.get("pending") or state.get("position") or {}).get("symbol")
+    risers = []
+    for sym, q in quotes.items():
+        old = before.get(sym)
+        if not old or datetime.fromisoformat(q["market_at"]) - datetime.fromisoformat(old["market_at"]) > MAX_GAP or q["market_at"] <= old["market_at"]:
+            continue
+        rise = q["price"] / old["price"]
+        falling = q["volume"] is not None and old["volume"] is not None and q["volume"] < old["volume"]
+        if rise >= MIN_RISE and not falling and q["price"] * (q["volume"] or 0) >= MIN_TRADED:
+            risers.append((rise, sym))
+    risers.sort(key=lambda x: (-x[0], x[1]))
+    looking = not busy and not state.get("closed") and now < close - timedelta(minutes=105)
+    state.setdefault("events", []).append(
+        {"kind": "scan", "symbol": risers[0][1] if risers else None, "at": now.isoformat(), "ok": len(quotes), "n": seen or len(quotes), "found": len(risers),
+         "rise": round((risers[0][0] - 1) * 100, 2) if risers else None, "looking": looking})
+    if busy:
+        if busy in quotes:
+            decide(state, quotes[busy], now, close, capital, costs, policy, 1)
+    elif looking:
+        for _, sym in risers[:3]:
+            decide(state, quotes[sym], now, close, capital, costs, policy, 1)
+            if state.get("pending"):
+                break
+    for sym, q in quotes.items():
+        if sym not in last or q["market_at"] > last[sym]["market_at"]:
+            last[sym] = q

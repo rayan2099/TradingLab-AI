@@ -70,7 +70,7 @@ export function TradePage() {
                 <A to="portfolio?tab=risk">{t('day.kill')}</A>
               </p>
             )}
-            {test && <TestNow p={test} seen={tests!.observations.filter((x: Row) => x.pilot_id === test.id)} />}
+            {test && <TestNow p={test} />}
             {m.live || m.scheduled ? (
               <Working m={m} />
             ) : hidden ? null : (

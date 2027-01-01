@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DeskData } from '@/components/desk-state';
 import type { Q } from './db';
+import { testDesk, type Pilot, type Reading } from './desk-test';
 import type { Space } from './http';
 
 const WATCH = 16; // symbols on the desk, by the session's own order
@@ -15,13 +16,17 @@ export async function desk(q: Q, space: Space, f: { market?: string; run?: strin
   );
   const runs = await q(
     `select r.id, r.exchange_id, r.session_date::text date, r.mode, r.status, r.phase, r.speed, extract(epoch from r.opens_at)::float8 opens, extract(epoch from r.closes_at)::float8 closes,
-       extract(epoch from r.clock)::float8 clock, e.currency, e.tz, e.name_ar, e.name_en, e.synthetic, b.display_name runner
+       extract(epoch from r.clock)::float8 clock, e.currency, e.tz, e.name_ar, e.name_en, e.synthetic, b.display_name runner, extract(epoch from r.created_at)::float8 made
      from session_runs r join exchanges e on e.id = r.exchange_id left join agent_run_attribution b on b.run_id = r.id
      where r.space = $1 and r.account_id is null and ($2::text is null or r.exchange_id = $2) and ($3::text is null or r.id::text = $3)
      order by r.status in ('running', 'paused') desc, r.created_at desc limit 1`,
     [space, f.market || null, f.run || null],
   );
   const run = runs[0];
+  if (space === 'work' && !f.run && (!f.market || f.market === 'XSAU')) {
+    const test = await testDay(q, run);
+    if (test) return { ...test, markets };
+  }
   if (!run) return { markets, run: null, days: [], base: 0, symbols: [], bars: {}, positions: [], orders: [], events: [], decisions: [] } as DeskData;
   const symbols = await q<{ id: string }>(
     `select i.id, i.symbol, i.name_ar, i.name_en, w.state, w.reason, w.params, w.priority, extract(epoch from w.updated_at)::float8 at from watch_items w join instruments i on i.id = w.instrument_id
@@ -83,4 +88,44 @@ export async function desk(q: Q, space: Space, f: { market?: string; run?: strin
     [space, run.exchange_id, run.tz, run.date],
   );
   return { markets, run, days, base: Number(b?.base ?? 0), symbols, bars, positions, orders, events, decisions } as DeskData;
+}
+
+/** The latest day of the delayed price test, when it is newer than the last session or running now. */
+async function testDay(q: Q, run?: Record<string, unknown>) {
+  const found = await q<Pilot & { now: number; market: Record<string, unknown> }>(
+    `select p.id, p.session_date::text date, p.status, p.capital::float8 capital, p.state, extract(epoch from now())::float8 now,
+       extract(epoch from (p.session_date + e.open_time) at time zone e.tz)::float8 opens,
+       extract(epoch from (p.session_date + coalesce(x.close_time, e.close_time)) at time zone e.tz)::float8 closes,
+       json_build_object('exchange_id', e.id, 'currency', e.currency, 'tz', e.tz, 'name_ar', e.name_ar, 'name_en', e.name_en) market
+     from quote_pilots p join exchanges e on e.id = 'XSAU' left join exchange_days x on x.exchange_id = e.id and x.day = p.session_date
+     where p.space = 'work' and p.session_date <= (now() at time zone e.tz)::date order by p.session_date desc limit 30`,
+  );
+  const [p, ...earlier] = found;
+  if (!p) return null;
+  const on = p.status === 'armed' || p.status === 'running';
+  const active = run && ['running', 'paused'].includes(String(run.status));
+  if (!on && run && (active || Number(run.made) > p.closes)) return null;
+  const names = (p.state.names ?? {}) as Record<string, [string, string]>;
+  // the shares the test acted on first, then the most traded of the last reading that has prices
+  const readings = await q<Reading & { chosen: boolean }>(
+    `with o as (select * from quote_observations where pilot_id = $1),
+       acted as (select distinct e->>'symbol' symbol from quote_pilots p, jsonb_array_elements(p.state->'events') e where p.id = $1 and e->>'kind' <> 'scan'),
+       top as (select symbol from o where result = 'ok' and slot = (select max(slot) from o where result = 'ok') order by price * volume desc nulls last limit ${WATCH})
+     select slot::text, symbol, received_at::text, market_at::text, price::float8 price, volume::float8 volume, result,
+       symbol in (select symbol from acted) or symbol in (select symbol from top) chosen from o order by slot, symbol`,
+    [p.id],
+  );
+  const symbols = [...new Set(readings.filter((r) => r.chosen).map((r) => r.symbol))];
+  const known = await q<{ symbol: string; name_ar: string; name_en: string }>(
+    "select symbol, name_ar, name_en from instruments where space = 'work' and exchange_id = 'XSAU' and symbol = any($1::text[])",
+    [symbols],
+  );
+  const traded = (s: string) => Math.max(0, ...readings.filter((r) => r.symbol === s && r.price != null).map((r) => r.price! * (r.volume ?? 0)));
+  const shares = symbols
+    .map((symbol) => {
+      const own = known.find((k) => k.symbol === symbol);
+      return { id: symbol, symbol, name_ar: own?.name_ar ?? names[symbol]?.[0] ?? '', name_en: own?.name_en ?? names[symbol]?.[1] ?? '' };
+    })
+    .sort((a, b) => traded(b.symbol) - traded(a.symbol));
+  return testDesk(p, readings, shares, earlier, p.now);
 }
